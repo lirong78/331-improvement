@@ -1,31 +1,29 @@
 (function () {
   "use strict";
 
-  var CFG = window.APP_CONFIG || {};
-  var SB = String(CFG.SUPABASE_URL || "").replace(/\/+$/, "");
-  var configured = !!(
-    SB &&
-    SB.indexOf("YOUR-PROJECT") === -1 &&
-    CFG.SUPABASE_ANON_KEY &&
-    String(CFG.SUPABASE_ANON_KEY).indexOf("YOUR-ANON") === -1
-  );
-  var BUCKET = CFG.PHOTO_BUCKET || "photos";
   var MAX_PHOTOS = 4;
-
   var state = {
-    branches: [],
     projectTypes: [],
+    branches: [],
     months: [],
     weeks: [],
-    entries: [],
     rankMode: "week",
     rankMonth: "",
     rankWeek: "",
     rankBranch: "",
     selectedMonths: [],
+    entries: [],
     photos: { before: [], after: [] },
     projectNameManual: false,
-    pickTarget: null
+    pickTarget: null,
+    scoreEntryId: null,
+    scorePoints: 0,
+    session: { active: false, remaining: 0, expiresAt: null },
+    sessionTimer: null,
+    adminWeek: "",
+    adminEntries: [],
+    editEntry: null,
+    adminKey: sessionStorage.getItem("improvement_admin_key") || ""
   };
 
   // ---------------------------------------------------------------- utils
@@ -38,17 +36,74 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  // 兼容子路径部署（如 /sz331/）：把 /uploads/xxx 转为相对路径
+  function mediaUrl(u) {
+    return String(u == null ? "" : u).replace(/^\/+/, "");
+  }
+
+  function monthStr(date) {
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
+  }
+
+  // 本机常用名字（评分/提报共用，仅存本设备浏览器）
+  var NAME_KEY = "improvement_names";
+  var LAST_NAME_KEY = "improvement_last_name";
+
+  function loadNames() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(NAME_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+
+  function refreshNameSuggestions() {
+    var list = $("#deviceNames");
+    if (!list) return;
+    list.innerHTML = loadNames().map(function (n) {
+      return '<option value="' + esc(n) + '"></option>';
+    }).join("");
+  }
+
+  function rememberName(name) {
+    name = (name || "").trim();
+    if (!name) return;
+    var names = loadNames().filter(function (n) { return n !== name; });
+    names.unshift(name);
+    names = names.slice(0, 10);
+    localStorage.setItem(NAME_KEY, JSON.stringify(names));
+    localStorage.setItem(LAST_NAME_KEY, name);
+    refreshNameSuggestions();
+  }
+
+  function lastName() {
+    return localStorage.getItem(LAST_NAME_KEY) || "";
+  }
+
+  function pct(n, total) { return total ? Math.round((n / total) * 100) : 0; }
+
+  var toastTimer = null;
   function toast(msg, isErr) {
     var el = $("#toast");
     el.textContent = msg;
     el.className = "toast" + (isErr ? " err" : "");
-    clearTimeout(toast.__t);
-    toast.__t = setTimeout(function () { el.className = "toast hidden"; }, 3000);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = "toast hidden"; }, 2800);
   }
+
+  // ================================================================
+  // Supabase 适配层：把本机版的 api/... 调用映射到 REST / RPC / Storage
+  // ================================================================
+  var CFG = window.APP_CONFIG || {};
+  var SB = String(CFG.SUPABASE_URL || "").replace(/\/+$/, "");
+  var configured = !!(
+    SB && SB.indexOf("YOUR-PROJECT") === -1 &&
+    CFG.SUPABASE_ANON_KEY && String(CFG.SUPABASE_ANON_KEY).indexOf("YOUR-ANON") === -1
+  );
+  var BUCKET = CFG.PHOTO_BUCKET || "photos";
 
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
   function ymd(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
-  function monthStr(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1); }
+  function fmtMD(d) { return pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
 
   // 周六 17:00 为周节点
   function weekKey(date) {
@@ -59,15 +114,15 @@
     if (cand > dt) cand = new Date(cand.getTime() - 7 * 86400000);
     return ymd(cand);
   }
-
-  function fmtMD(d) { return pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
-
+  function weekLabel(key) {
+    var s = new Date(String(key) + "T00:00:00");
+    var e = new Date(s.getTime() + 7 * 86400000);
+    return fmtMD(s) + " 17:00 ~ " + fmtMD(e) + " 17:00";
+  }
   function weeksInMonth(month) {
     var parts = String(month).split("-");
     var y = Number(parts[0]), m = Number(parts[1]);
-    var out = [], no = 0;
-    var d = new Date(y, m - 1, 1);
-    var curKey = weekKey(new Date());
+    var out = [], no = 0, d = new Date(y, m - 1, 1), cur = weekKey(new Date());
     while (d.getMonth() === m - 1) {
       if (d.getDay() === 6) {
         no += 1;
@@ -75,11 +130,8 @@
         var start = new Date(end.getTime() - 7 * 86400000);
         var key = ymd(start);
         out.push({
-          key: key,
-          no: no,
-          endMonth: end.getMonth() + 1,
-          endDate: end.getDate(),
-          current: key === curKey,
+          key: key, no: no, endMonth: end.getMonth() + 1, endDate: end.getDate(),
+          current: key === cur,
           label: "第" + no + "周（" + fmtMD(start) + " 17:00 ~ " + fmtMD(end) + " 17:00）"
         });
       }
@@ -87,10 +139,8 @@
     }
     return out;
   }
-
   function recentMonths(n) {
-    var out = [], now = new Date();
-    var y = now.getFullYear(), m = now.getMonth() + 1;
+    var out = [], now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1;
     for (var i = 0; i < n; i++) {
       var mm = m - i, yy = y;
       while (mm <= 0) { mm += 12; yy -= 1; }
@@ -99,31 +149,29 @@
     return out;
   }
 
-  function mediaUrl(u) {
-    u = String(u == null ? "" : u);
-    return /^https?:\/\//.test(u) ? u : u.replace(/^\/+/, "");
-  }
-
-  // ---------------------------------------------------------------- supabase REST
   function sbHeaders(extra) {
     var h = {
       apikey: CFG.SUPABASE_ANON_KEY || "",
       Authorization: "Bearer " + (CFG.SUPABASE_ANON_KEY || "")
     };
-    var e = extra || {};
-    for (var k in e) if (Object.prototype.hasOwnProperty.call(e, k)) h[k] = e[k];
+    for (var k in (extra || {})) if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k];
     return h;
   }
-
-  function rest(path, opts) {
+  function sbFetch(path, opts) {
     opts = opts || {};
-    if (!configured) return Promise.reject(new Error("请先在 config.js 填写 Supabase URL 和 anon key"));
+    if (!configured) return Promise.reject(new Error("请先在 config.js 配置 Supabase URL 和 anon key"));
     var headers = sbHeaders(opts.headers || {});
-    if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-    return fetch(SB + "/rest/v1/" + path, {
+    var body = opts.body;
+    var raw = (typeof Blob !== "undefined" && body instanceof Blob) ||
+              (typeof ArrayBuffer !== "undefined" && body instanceof ArrayBuffer);
+    if (body && !raw) {
+      if (!headers["Content-Type"]) headers["Content-Type"] = "application/json";
+      body = JSON.stringify(body);
+    }
+    return fetch(SB + path, {
       method: opts.method || "GET",
       headers: headers,
-      body: opts.body ? JSON.stringify(opts.body) : undefined
+      body: body
     }).then(function (res) {
       return res.text().then(function (text) {
         var data = null;
@@ -136,6 +184,24 @@
       });
     });
   }
+  function sbRpc(name, params) {
+    return sbFetch("/rest/v1/rpc/" + name, { method: "POST", body: params });
+  }
+
+  function normalizeEntry(e) {
+    if (!e) return e;
+    e.avg_score = Number(e.avg_score || 0);
+    e.score_count = Number(e.score_count || 0);
+    if (typeof e.before_photos === "string") {
+      try { e.before_photos = JSON.parse(e.before_photos); } catch (x) { e.before_photos = []; }
+    }
+    if (typeof e.after_photos === "string") {
+      try { e.after_photos = JSON.parse(e.after_photos); } catch (x) { e.after_photos = []; }
+    }
+    e.before_photos = e.before_photos || [];
+    e.after_photos = e.after_photos || [];
+    return e;
+  }
 
   function dataUrlToBlob(dataUrl) {
     var parts = String(dataUrl).split(",");
@@ -145,7 +211,6 @@
     for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return new Blob([arr], { type: mime });
   }
-
   function uploadPhoto(dataUrl, prefix) {
     var m = /^data:image\/(png|jpe?g|webp|gif);base64,(.+)$/.exec(String(dataUrl));
     if (!m) return Promise.reject(new Error("图片格式不支持"));
@@ -153,47 +218,348 @@
     if (ext === "jpeg") ext = "jpg";
     var blob = dataUrlToBlob(dataUrl);
     var name = prefix + "_" + Date.now() + "_" + Math.random().toString(36).slice(2) + "." + ext;
-    var url = SB + "/storage/v1/object/" + encodeURIComponent(BUCKET) + "/" + name;
-    return fetch(url, {
+    return sbFetch("/storage/v1/object/" + BUCKET + "/" + name, {
       method: "POST",
-      headers: sbHeaders({ "Content-Type": blob.type || "image/jpeg", "x-upsert": "false" }),
+      headers: { "Content-Type": blob.type || "image/jpeg", "x-upsert": "false" },
       body: blob
-    }).then(function (res) {
-      return res.text().then(function (text) {
-        if (!res.ok) {
-          var msg = text;
-          try { var d = JSON.parse(text); msg = d.message || d.error || text; } catch (e) {}
-          throw new Error("照片上传失败：" + msg);
+    }).then(function () {
+      return SB + "/storage/v1/object/public/" + BUCKET + "/" + name;
+    });
+  }
+
+  function parseApiPath(path) {
+    var p = String(path).replace(/^\/?api\//, "");
+    var qi = p.indexOf("?");
+    var route = qi >= 0 ? p.slice(0, qi) : p;
+    var q = {};
+    if (qi >= 0) {
+      p.slice(qi + 1).split("&").forEach(function (kv) {
+        if (!kv) return;
+        var a = kv.split("=");
+        q[decodeURIComponent(a[0])] = decodeURIComponent((a[1] || "").replace(/\+/g, " "));
+      });
+    }
+    return { route: route, q: q };
+  }
+
+  function loadBaseSb() {
+    return Promise.all([
+      sbFetch("/rest/v1/project_types?select=id,name&order=id"),
+      sbFetch("/rest/v1/branches?select=id,name&order=id"),
+      sbFetch("/rest/v1/modules?select=id,branch_id,name&order=id"),
+      sbFetch("/rest/v1/areas?select=id,branch_id,name&order=id")
+    ]).then(function (r) {
+      var pts = r[0] || [], bs = r[1] || [], ms = r[2] || [], as = r[3] || [];
+      bs.forEach(function (b) {
+        b.modules = ms.filter(function (m) { return m.branch_id === b.id; });
+        b.areas = as.filter(function (a) { return a.branch_id === b.id; });
+      });
+      return { projectTypes: pts, branches: bs };
+    });
+  }
+
+  function listEntriesSb(q) {
+    var parts = ["select=*", "order=created_at.desc"];
+    if (q.week) parts.push("week=eq." + encodeURIComponent(q.week));
+    if (q.month) parts.push("month=eq." + encodeURIComponent(q.month));
+    if (q.months) {
+      var ms = q.months.split(",").filter(Boolean);
+      if (ms.length) parts.push("month=in.(" + ms.join(",") + ")");
+    }
+    if (q.branch) parts.push("branch_id=eq." + Number(q.branch));
+    return sbFetch("/rest/v1/entries?" + parts.join("&")).then(function (rows) {
+      return { items: (rows || []).map(normalizeEntry) };
+    });
+  }
+
+  function weeklySb(week) {
+    return listEntriesSb({ week: week }).then(function (res) {
+      var items = res.items || [];
+      items.sort(function (a, b) {
+        var aa = a.score_count > 0, bb = b.score_count > 0;
+        if (aa !== bb) return aa ? -1 : 1;
+        if (b.avg_score !== a.avg_score) return b.avg_score - a.avg_score;
+        if (b.score_count !== a.score_count) return b.score_count - a.score_count;
+        return b.id - a.id;
+      });
+      return { week: week, label: weekLabel(week), items: items };
+    });
+  }
+
+  function createEntrySb(body) {
+    var branch = state.branches.filter(function (b) { return b.id === Number(body.branchId); })[0];
+    if (!branch) return Promise.reject(new Error("分厂不存在，请刷新"));
+    var module = (branch.modules || []).filter(function (m) { return m.id === Number(body.moduleId); })[0];
+    var area = (branch.areas || []).filter(function (a) { return a.id === Number(body.areaId); })[0];
+    var type = state.projectTypes.filter(function (t) { return t.id === Number(body.projectTypeId); })[0];
+    if (!module || !area || !type) return Promise.reject(new Error("基础数据不完整，请刷新"));
+
+    var before = Promise.all((body.beforePhotos || []).map(function (u) { return uploadPhoto(u, "before"); }));
+    var after = Promise.all((body.afterPhotos || []).map(function (u) { return uploadPhoto(u, "after"); }));
+    return Promise.all([before, after]).then(function (urls) {
+      var now = new Date();
+      var wk = weekKey(now), mo = monthStr(now);
+      return sbFetch("/rest/v1/entries?select=*", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: {
+          branch_id: branch.id, branch_name: branch.name,
+          module_id: module.id, module_name: module.name,
+          area_id: area.id, area_name: area.name,
+          project_type_id: type.id, project_type_name: type.name,
+          project_name: body.projectName || "",
+          model_no: body.modelNo || "",
+          promoter: body.promoter || "",
+          before_content: body.beforeContent || "",
+          after_content: body.afterContent || "",
+          before_photos: urls[0],
+          after_photos: urls[1],
+          week: wk,
+          month: mo
         }
-        return SB + "/storage/v1/object/public/" + BUCKET + "/" + name;
+      }).then(function (rows) {
+        return { id: rows && rows[0] && rows[0].id, week: wk, month: mo };
       });
     });
   }
 
-  // ---------------------------------------------------------------- name memory
-  var NAME_KEY = "improvement_names";
-  var LAST_NAME_KEY = "improvement_last_name";
+  function opForAdmin(body) {
+    var map = { project_type: "type", branch: "branch", module: "module", area: "area", entry: "entry" };
+    return (map[body.kind] || body.kind) + "_" + body.action;
+  }
 
-  function loadNames() {
-    try { var a = JSON.parse(localStorage.getItem(NAME_KEY) || "[]"); return Array.isArray(a) ? a : []; }
-    catch (e) { return []; }
+  function api(path, options) {
+    options = options || {};
+    var parsed = parseApiPath(path);
+    var route = parsed.route, q = parsed.q, body = options.body || {};
+    var key = (options.headers && options.headers["X-Admin-Key"]) || (options.admin ? state.adminKey : "") || "";
+
+    if (route === "bootstrap") return loadBaseSb();
+    if (route === "months") return Promise.resolve({ months: recentMonths(12) });
+    if (route === "weeks") return Promise.resolve({ weeks: weeksInMonth(q.month || monthStr(new Date())) });
+    if (route === "current-week") {
+      var ck = weekKey(new Date());
+      return Promise.resolve({ week: ck, label: weekLabel(ck) });
+    }
+    if (route === "config") return Promise.resolve({ title: "331 改善平台" });
+    if (route === "entries") {
+      if ((options.method || "GET").toUpperCase() === "POST") return createEntrySb(body);
+      return listEntriesSb(q);
+    }
+    if (route === "ranking/weekly") return weeklySb(q.week);
+    if (route === "scoring/status") {
+      return sbRpc("scoring_status", { p_branch: Number(q.branch), p_week: q.week });
+    }
+    if (route === "scoring/start") {
+      return sbRpc("admin_exec", {
+        p_key: key, p_op: "start_scoring",
+        p_payload: { branchId: Number(body.branchId), week: body.week }
+      });
+    }
+    if (route === "scores") {
+      if ((options.method || "GET").toUpperCase() === "POST") {
+        return sbRpc("submit_score", {
+          p_entry: Number(body.entryId), p_scorer: body.scorer, p_score: Number(body.score)
+        });
+      }
+      return sbRpc("admin_exec", {
+        p_key: key, p_op: "score_details",
+        p_payload: { branchId: Number(q.branch), week: q.week }
+      });
+    }
+    if (route === "admin/login") {
+      return sbRpc("admin_exec", { p_key: body.key, p_op: "verify", p_payload: {} });
+    }
+    if (route === "admin/data") {
+      return sbRpc("admin_exec", { p_key: key, p_op: opForAdmin(body), p_payload: body });
+    }
+    if (route === "admin/key") {
+      return sbRpc("admin_exec", { p_key: key, p_op: "change_key", p_payload: { newKey: body.newKey } });
+    }
+    return Promise.reject(new Error("未知接口：" + route));
   }
-  function refreshNameSuggestions() {
-    var list = $("#deviceNames");
-    if (!list) return;
-    list.innerHTML = loadNames().map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join("");
+
+  // ---------------------------------------------------------------- exports
+  function downloadBlob(blob, filename) {
+    var a = document.createElement("a");
+    var obj = URL.createObjectURL(blob);
+    a.href = obj;
+    a.download = filename || "download";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(obj); a.remove(); }, 1000);
   }
-  function rememberName(name) {
-    name = (name || "").trim();
-    if (!name) return;
-    var names = loadNames().filter(function (n) { return n !== name; });
-    names.unshift(name);
-    names = names.slice(0, 10);
-    localStorage.setItem(NAME_KEY, JSON.stringify(names));
-    localStorage.setItem(LAST_NAME_KEY, name);
-    refreshNameSuggestions();
+
+  function imageToDataUrl(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("图片读取失败");
+      return r.blob();
+    }).then(function (blob) {
+      return new Promise(function (resolve, reject) {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(fr.result); };
+        fr.onerror = reject;
+        fr.readAsDataURL(blob);
+      });
+    });
   }
-  function lastName() { return localStorage.getItem(LAST_NAME_KEY) || ""; }
+
+  function toJpegBytes(url, aspect) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("图片读取失败");
+      return r.blob();
+    }).then(function (blob) {
+      return createImageBitmap(blob).then(function (bmp) {
+        var sw = bmp.width, sh = bmp.height;
+        if (sw / sh > aspect) sw = Math.round(sh * aspect);
+        else sh = Math.round(sw / aspect);
+        var sx = Math.round((bmp.width - sw) / 2);
+        var sy = Math.round((bmp.height - sh) / 2);
+        var canvas = document.createElement("canvas");
+        canvas.width = sw; canvas.height = sh;
+        canvas.getContext("2d").drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh);
+        return new Promise(function (resolve, reject) {
+          canvas.toBlob(function (b) {
+            if (!b) return reject(new Error("图片转换失败"));
+            b.arrayBuffer().then(function (buf) { resolve(new Uint8Array(buf)); }).catch(reject);
+          }, "image/jpeg", 0.85);
+        });
+      });
+    });
+  }
+
+  function xmlEsc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function pptText(s) {
+    return xmlEsc(String(s == null ? "" : s).replace(/\r\n/g, "\n").replace(/\n/g, "  "));
+  }
+
+  async function exportExcel(months, branch) {
+    if (typeof ExcelJS === "undefined") { toast("ExcelJS 未加载", true); return; }
+    toast("正在生成 Excel…");
+    var ms = (months ? String(months).split(",") : [monthStr(new Date())]).filter(Boolean);
+    var url = "/rest/v1/entries?select=*&order=created_at.asc";
+    if (ms.length === 1) url += "&month=eq." + encodeURIComponent(ms[0]);
+    else url += "&month=in.(" + ms.map(encodeURIComponent).join(",") + ")";
+    if (branch) url += "&branch_id=eq." + Number(branch);
+    var rows = await sbFetch(url);
+    rows = (rows || []).map(normalizeEntry);
+
+    var headers = ["序号", "分厂", "模块", "改善区域", "项目类型", "项目名称", "改善对象/型号",
+      "改善前内容描述", "改善后内容描述", "改善推进员", "统计月", "周次", "提交时间", "平均分", "评分人数",
+      "改善前照片1", "改善前照片2", "改善前照片3", "改善前照片4",
+      "改善后照片1", "改善后照片2", "改善后照片3", "改善后照片4"];
+    var widths = [6, 12, 10, 12, 12, 26, 14, 42, 42, 12, 10, 12, 18, 8, 8, 12, 12, 12, 12, 12, 12, 12, 12];
+
+    var wb = new ExcelJS.Workbook();
+    var ws = wb.addWorksheet("改善明细");
+    ws.addRow(headers);
+    headers.forEach(function (h, i) { ws.getColumn(i + 1).width = widths[i] || 12; });
+    ws.getRow(1).font = { bold: true };
+    ws.getRow(1).height = 24;
+
+    for (var j = 0; j < rows.length; j++) {
+      var it = rows[j];
+      var row = ws.addRow([
+        j + 1, it.branch_name, it.module_name, it.area_name, it.project_type_name,
+        it.project_name, it.model_no, it.before_content, it.after_content, it.promoter,
+        it.month, it.week, it.created_at, Number(it.avg_score), it.score_count
+      ]);
+      row.height = 58;
+      var photoUrls = [];
+      for (var b = 0; b < Math.min(4, (it.before_photos || []).length); b++) photoUrls.push({ url: it.before_photos[b], col: 15 + b });
+      for (var a = 0; a < Math.min(4, (it.after_photos || []).length); a++) photoUrls.push({ url: it.after_photos[a], col: 19 + a });
+      for (var p = 0; p < photoUrls.length; p++) {
+        try {
+          var dataUrl = await imageToDataUrl(photoUrls[p].url);
+          var ext = (dataUrl.match(/^data:image\/(\w+)/) || [])[1] || "jpeg";
+          if (ext === "jpg") ext = "jpeg";
+          var imgId = wb.addImage({ base64: dataUrl, extension: ext });
+          ws.addImage(imgId, { tl: { col: photoUrls[p].col, row: j + 1 }, ext: { width: 70, height: 70 } });
+        } catch (e) {}
+      }
+    }
+    var buf = await wb.xlsx.writeBuffer();
+    downloadBlob(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "改善明细.xlsx");
+  }
+
+  async function exportBA(entryId) {
+    if (typeof JSZip === "undefined") { toast("JSZip 未加载", true); return; }
+    toast("正在生成 BA…");
+    var arr = await sbFetch("/rest/v1/entries?id=eq." + Number(entryId) + "&select=*");
+    var it = normalizeEntry((arr || [])[0]);
+    if (!it) { toast("项目不存在", true); return; }
+    var tpl = await fetch("ba-template.pptx").then(function (r) {
+      if (!r.ok) throw new Error("BA 模板加载失败");
+      return r.arrayBuffer();
+    });
+    var zip = await JSZip.loadAsync(tpl);
+    var slidePath = null;
+    zip.forEach(function (path) {
+      if (!slidePath && /^ppt\/slides\/slide\d+\.xml$/.test(path)) slidePath = path;
+    });
+    if (!slidePath) { toast("BA 模板结构异常", true); return; }
+    var xml = await zip.file(slidePath).async("string");
+
+    var created = String(it.created_at || "").slice(0, 10).replace(/-/g, ".");
+    var area = [it.branch_name, it.module_name, it.area_name].filter(Boolean).join(" / ");
+    var scoreText = it.score_count > 0
+      ? "评分：" + Number(it.avg_score).toFixed(2) + " 分（" + it.score_count + " 人评分）\n量化收益/回收期：待补充"
+      : "评分：暂无\n量化收益/回收期：待补充";
+    var map = {
+      "{{PROJECT_NAME}}": pptText(it.project_name),
+      "{{TYPE}}": pptText(it.project_type_name),
+      "{{DATE}}": pptText(created),
+      "{{AREA}}": pptText(area),
+      "{{PERSON}}": pptText(it.promoter || "—"),
+      "{{BEFORE}}": pptText("改善前：\n" + (it.before_content || "")),
+      "{{AFTER}}": pptText("改善后：\n" + (it.after_content || "")),
+      "{{BENEFIT}}": pptText(scoreText),
+      "{{INVEST}}": pptText("待补充")
+    };
+    Object.keys(map).forEach(function (k) { xml = xml.split(k).join(map[k]); });
+    zip.file(slidePath, xml);
+
+    try {
+      if (it.before_photos && it.before_photos[0]) {
+        zip.file("ppt/media/image6.jpg", await toJpegBytes(it.before_photos[0], 4 / 3));
+      }
+      if (it.after_photos && it.after_photos[0]) {
+        zip.file("ppt/media/image7.jpg", await toJpegBytes(it.after_photos[0], 4 / 3));
+      }
+    } catch (e) {}
+
+    var blob = await zip.generateAsync({
+      type: "blob",
+      mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      compression: "DEFLATE"
+    });
+    var safeName = String(it.project_name || "BA").replace(/[\\/:*?"<>|]/g, "_").slice(0, 40);
+    downloadBlob(blob, "BA_" + safeName + ".pptx");
+  }
+
+  function downloadFile(url, filename) {
+    var u = String(url || "");
+    if (u.indexOf("export-ba") !== -1) {
+      var q1 = new URLSearchParams((u.split("?")[1] || ""));
+      exportBA(q1.get("entryId")).catch(function (err) { toast(err.message, true); });
+      return;
+    }
+    if (u.indexOf("export") !== -1) {
+      var q2 = new URLSearchParams((u.split("?")[1] || ""));
+      exportExcel(q2.get("months"), q2.get("branch")).catch(function (err) { toast(err.message, true); });
+      return;
+    }
+    fetch(u).then(function (res) {
+      if (!res.ok) throw new Error("下载失败 (" + res.status + ")");
+      return res.blob();
+    }).then(function (blob) {
+      downloadBlob(blob, filename);
+    }).catch(function (err) { toast(err.message, true); });
+  }
 
   // ---------------------------------------------------------------- tabs
   function switchTab(name) {
@@ -203,40 +569,82 @@
     if (name === "rank") loadRank();
   }
 
-  // ---------------------------------------------------------------- base data
-  function loadBase() {
-    if (!configured) return Promise.resolve();
-    return Promise.all([
-      rest("project_types?select=id,name&order=id"),
-      rest("branches?select=id,name&order=id"),
-      rest("modules?select=id,branch_id,name&order=id"),
-      rest("areas?select=id,branch_id,name&order=id")
-    ]).then(function (r) {
-      state.projectTypes = r[0] || [];
-      var branches = r[1] || [], modules = r[2] || [], areas = r[3] || [];
-      state.branches = branches.map(function (b) {
-        b.modules = modules.filter(function (m) { return m.branch_id === b.id; });
-        b.areas = areas.filter(function (a) { return a.branch_id === b.id; });
-        return b;
-      });
+  // ---------------------------------------------------------------- bootstrap
+  function loadBootstrap() {
+    return api("api/bootstrap").then(function (data) {
+      state.projectTypes = data.projectTypes || [];
+      state.branches = data.branches || [];
       populateProjectTypes();
       populateBranches();
       populateBranchFilter();
-      if (!state.branches.length) {
-        toast("Supabase 里还没有分厂数据，请先执行 schema.sql", true);
-      }
+      if (state.adminKey) { renderTypeChips(); renderAdminBranches(); }
     });
   }
 
+  function loadMonths() {
+    return api("api/months").then(function (data) {
+      state.months = data.months || [];
+      var sel = $("#monthPickerRank");
+      sel.innerHTML = state.months.map(function (m) {
+        return '<option value="' + m + '">' + m.replace("-", " 年 ") + " 月</option>";
+      }).join("");
+      if (state.months.indexOf(state.rankMonth) === -1) {
+        state.rankMonth = state.months[0] || monthStr(new Date());
+      }
+      sel.value = state.rankMonth;
+      renderMonthMenu();
+    });
+  }
+
+  function renderMonthMenu() {
+    var btn = $("#monthDropdownBtn");
+    var n = state.selectedMonths.length;
+    btn.textContent = n === 0 ? "选择月份（默认当月）" : (n === 1 ? state.selectedMonths[0] : "已选 " + n + " 个月份");
+    $("#monthMenu").innerHTML = state.months.map(function (m) {
+      var on = state.selectedMonths.indexOf(m) !== -1;
+      return '<label class="dropdown-item"><input type="checkbox" value="' + m + '"' + (on ? " checked" : "") + " /> <span>" + m + "</span></label>";
+    }).join("") + '<div class="dropdown-clear" id="monthClear">清空选择</div>';
+  }
+
+  function loadWeeksForMonth(month) {
+    return api("api/weeks?month=" + encodeURIComponent(month)).then(function (data) {
+      state.weeks = data.weeks || [];
+      var sel = $("#weekPicker");
+      sel.innerHTML = state.weeks.map(function (w) {
+        return '<option value="' + w.key + '">' + esc(w.label) + (w.current ? " 本周" : "") + "</option>";
+      }).join("");
+      var cur = state.weeks.filter(function (w) { return w.current; })[0];
+      var exists = state.weeks.some(function (w) { return w.key === state.rankWeek; });
+      if (cur) state.rankWeek = cur.key;
+      else if (!exists) state.rankWeek = state.weeks.length ? state.weeks[state.weeks.length - 1].key : "";
+      sel.value = state.rankWeek;
+    });
+  }
+
+  function populateBranchFilter() {
+    var sel = $("#branchFilter");
+    var cur = state.rankBranch;
+    sel.innerHTML = '<option value="">全部分厂</option>' + state.branches.map(function (b) {
+      return '<option value="' + b.id + '">' + esc(b.name) + "</option>";
+    }).join("");
+    sel.value = cur;
+  }
+
   function populateProjectTypes() {
-    $("#projectTypeSelect").innerHTML = '<option value="">请选择项目类型</option>' +
-      state.projectTypes.map(function (t) { return '<option value="' + t.id + '">' + esc(t.name) + "</option>"; }).join("");
+    var sel = $("#projectTypeSelect");
+    sel.innerHTML = '<option value="">请选择项目类型</option>' +
+      state.projectTypes.map(function (t) {
+        return '<option value="' + t.id + '">' + esc(t.name) + "</option>";
+      }).join("");
     recomputeProjectName();
   }
 
   function populateBranches() {
-    $("#branchSelect").innerHTML = '<option value="">请选择分厂</option>' +
-      state.branches.map(function (b) { return '<option value="' + b.id + '">' + esc(b.name) + "</option>"; }).join("");
+    var bs = $("#branchSelect");
+    bs.innerHTML = '<option value="">请选择分厂</option>' +
+      state.branches.map(function (b) {
+        return '<option value="' + b.id + '">' + esc(b.name) + "</option>";
+      }).join("");
     populateModules();
     populateAreas();
   }
@@ -246,44 +654,42 @@
     return state.branches.filter(function (b) { return b.id === id; })[0] || null;
   }
 
-  function populateModules() {
-    var b = currentBranch();
-    var sel = $("#moduleSelect");
-    if (!b) { sel.innerHTML = '<option value="">请先选择分厂</option>'; return; }
-    sel.innerHTML = '<option value="">请选择模块</option>' + b.modules.map(function (m) {
-      return '<option value="' + m.id + '">' + esc(m.name) + "</option>";
-    }).join("");
-  }
-
-  function populateAreas() {
-    var b = currentBranch();
-    var sel = $("#areaSelect");
-    if (!b) { sel.innerHTML = '<option value="">请先选择分厂</option>'; return; }
-    sel.innerHTML = '<option value="">请选择改善区域</option>' + b.areas.map(function (a) {
-      return '<option value="' + a.id + '">' + esc(a.name) + "</option>";
-    }).join("");
-    recomputeProjectName();
-  }
-
-  function populateBranchFilter() {
-    $("#branchFilter").innerHTML = '<option value="">全部分厂</option>' + state.branches.map(function (b) {
-      return '<option value="' + b.id + '">' + esc(b.name) + "</option>";
-    }).join("");
-    $("#branchFilter").value = state.rankBranch;
-  }
-
   function optionText(sel) {
     if (!sel.value) return "";
     var opt = sel.options[sel.selectedIndex];
     return opt ? opt.textContent.trim() : "";
   }
+
   function autoProjectName() {
-    return [optionText($("#areaSelect")), $("#modelInput").value.trim(), optionText($("#projectTypeSelect"))]
-      .filter(Boolean).join(" ");
+    return [
+      optionText($("#areaSelect")),
+      $("#modelInput").value.trim(),
+      optionText($("#projectTypeSelect"))
+    ].filter(Boolean).join(" ");
   }
+
   function recomputeProjectName(force) {
     if (state.projectNameManual && !force) return;
     $("#projectInput").value = autoProjectName();
+  }
+
+  function populateModules() {
+    var branch = currentBranch();
+    var sel = $("#moduleSelect");
+    if (!branch) { sel.innerHTML = '<option value="">请先选择分厂</option>'; return; }
+    sel.innerHTML = '<option value="">请选择模块</option>' + branch.modules.map(function (m) {
+      return '<option value="' + m.id + '">' + esc(m.name) + "</option>";
+    }).join("");
+  }
+
+  function populateAreas() {
+    var branch = currentBranch();
+    var sel = $("#areaSelect");
+    if (!branch) { sel.innerHTML = '<option value="">请先选择分厂</option>'; return; }
+    sel.innerHTML = '<option value="">请选择改善区域</option>' + branch.areas.map(function (a) {
+      return '<option value="' + a.id + '">' + esc(a.name) + "</option>";
+    }).join("");
+    recomputeProjectName();
   }
 
   // ---------------------------------------------------------------- photos
@@ -293,7 +699,8 @@
       reader.onload = function () {
         var img = new Image();
         img.onload = function () {
-          var max = 1600, w = img.width, h = img.height;
+          var max = 1600;
+          var w = img.width, h = img.height;
           if (w > max || h > max) {
             var ratio = Math.min(max / w, max / h);
             w = Math.round(w * ratio); h = Math.round(h * ratio);
@@ -301,7 +708,8 @@
           var canvas = document.createElement("canvas");
           canvas.width = w; canvas.height = h;
           var ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
           resolve(canvas.toDataURL("image/jpeg", 0.82));
         };
@@ -336,162 +744,81 @@
   // ---------------------------------------------------------------- submit
   function submitEntry(e) {
     e.preventDefault();
-    if (!configured) { toast("请先配置 config.js 里的 Supabase URL 和 anon key", true); return; }
     recomputeProjectName();
     if (!$("#projectInput").value.trim()) recomputeProjectName(true);
+    var payload = {
+      branchId: Number($("#branchSelect").value),
+      projectTypeId: Number($("#projectTypeSelect").value),
+      moduleId: Number($("#moduleSelect").value),
+      areaId: Number($("#areaSelect").value),
+      projectName: $("#projectInput").value.trim(),
+      beforeContent: $("#beforeContentInput").value.trim(),
+      afterContent: $("#afterContentInput").value.trim(),
+      modelNo: $("#modelInput").value.trim(),
+      promoter: $("#promoterInput").value.trim(),
+      beforePhotos: state.photos.before,
+      afterPhotos: state.photos.after
+    };
+    if (!payload.branchId) { toast("请选择分厂", true); return; }
+    if (!payload.projectTypeId) { toast("请选择项目类型", true); return; }
+    if (!payload.moduleId) { toast("请选择模块", true); return; }
+    if (!payload.areaId) { toast("请选择改善区域", true); return; }
+    if (!payload.projectName) { toast("请填写项目名称", true); return; }
+    if (!payload.beforeContent) { toast("请填写改善前内容描述", true); return; }
+    if (!payload.afterContent) { toast("请填写改善后内容描述", true); return; }
+    if (payload.promoter) rememberName(payload.promoter);
 
-    var branch = currentBranch();
-    var moduleId = Number($("#moduleSelect").value);
-    var areaId = Number($("#areaSelect").value);
-    var typeId = Number($("#projectTypeSelect").value);
-    var projectName = $("#projectInput").value.trim();
-    var promoter = $("#promoterInput").value.trim();
-    var beforeContent = $("#beforeContentInput").value.trim();
-    var afterContent = $("#afterContentInput").value.trim();
-    var modelNo = $("#modelInput").value.trim();
-    var moduleName = (branch && branch.modules.filter(function (m) { return m.id === moduleId; })[0] || {}).name || "";
-    var areaName = (branch && branch.areas.filter(function (a) { return a.id === areaId; })[0] || {}).name || "";
-    var typeName = (state.projectTypes.filter(function (t) { return t.id === typeId; })[0] || {}).name || "";
-
-    if (!branch) { toast("请选择分厂", true); return; }
-    if (!moduleId) { toast("请选择模块", true); return; }
-    if (!areaId) { toast("请选择改善区域", true); return; }
-    if (!typeId) { toast("请选择项目类型", true); return; }
-    if (!projectName) { toast("请填写项目名称", true); return; }
-    if (!beforeContent) { toast("请填写改善前内容描述", true); return; }
-    if (!afterContent) { toast("请填写改善后内容描述", true); return; }
-
-    if (promoter) rememberName(promoter);
     var btn = $("#submitBtn");
     btn.disabled = true;
     btn.textContent = "提交中…";
-
-    var beforeUploads = state.photos.before.map(function (u) { return uploadPhoto(u, "before"); });
-    var afterUploads = state.photos.after.map(function (u) { return uploadPhoto(u, "after"); });
-
-    Promise.all([Promise.all(beforeUploads), Promise.all(afterUploads)])
-      .then(function (urls) {
-        var now = new Date();
-        return rest("entries", {
-          method: "POST",
-          headers: { Prefer: "return=minimal" },
-          body: {
-            branch_id: branch.id, branch_name: branch.name,
-            module_id: moduleId, module_name: moduleName,
-            area_id: areaId, area_name: areaName,
-            project_type_id: typeId, project_type_name: typeName,
-            project_name: projectName,
-            model_no: modelNo,
-            promoter: promoter,
-            before_content: beforeContent,
-            after_content: afterContent,
-            before_photos: urls[0],
-            after_photos: urls[1],
-            week: weekKey(now),
-            month: monthStr(now)
-          }
-        });
-      })
-      .then(function () {
-        toast("提交成功");
-        $("#entryForm").reset();
-        state.photos.before = [];
-        state.photos.after = [];
-        state.projectNameManual = false;
-        renderPhotos("before");
-        renderPhotos("after");
-        populateProjectTypes();
-        populateBranches();
-        if (lastName()) $("#promoterInput").value = lastName();
-        state.rankWeek = weekKey(new Date());
-        state.rankMonth = monthStr(new Date());
-        initWeekSelectors();
+    api("api/entries", { method: "POST", body: payload }).then(function (res) {
+      toast("提交成功");
+      $("#entryForm").reset();
+      if (lastName()) $("#promoterInput").value = lastName();
+      state.photos.before = [];
+      state.photos.after = [];
+      state.projectNameManual = false;
+      renderPhotos("before");
+      renderPhotos("after");
+      populateProjectTypes();
+      populateBranches();
+      state.rankWeek = res.week;
+      return loadMonths().then(function () {
+        return loadWeeksForMonth(state.rankMonth);
+      }).then(function () {
         switchTab("rank");
-      })
-      .catch(function (err) { toast(err.message, true); })
-      .then(function () { btn.disabled = false; btn.textContent = "提交改善"; });
+      });
+    }).catch(function (err) {
+      toast(err.message, true);
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = "提交改善";
+    });
   }
 
   // ---------------------------------------------------------------- ranking
-  function renderMonthSelect() {
-    $("#monthPickerRank").innerHTML = state.months.map(function (m) {
-      return '<option value="' + m + '">' + m.replace("-", " 年 ") + " 月</option>";
-    }).join("");
-    $("#monthPickerRank").value = state.rankMonth;
-    renderMonthMenu();
-  }
-
-  function renderMonthMenu() {
-    var n = state.selectedMonths.length;
-    $("#monthDropdownBtn").textContent = n === 0 ? "选择月份（默认当月）" : (n === 1 ? state.selectedMonths[0] : "已选 " + n + " 个月份");
-    $("#monthMenu").innerHTML = state.months.map(function (m) {
-      var on = state.selectedMonths.indexOf(m) !== -1;
-      return '<label class="dropdown-item"><input type="checkbox" value="' + m + '"' + (on ? " checked" : "") + " /> <span>" + m + "</span></label>";
-    }).join("") + '<div class="dropdown-clear" id="monthClear">清空选择</div>';
-  }
-
-  function initWeekSelectors() {
-    state.months = recentMonths(12);
-    if (state.months.indexOf(state.rankMonth) === -1) state.rankMonth = state.months[0];
-    renderMonthSelect();
-    loadWeeksForMonth(state.rankMonth);
-  }
-
-  function loadWeeksForMonth(month) {
-    state.weeks = weeksInMonth(month);
-    $("#weekPicker").innerHTML = state.weeks.map(function (w) {
-      return '<option value="' + w.key + '">' + esc(w.label) + (w.current ? " 本周" : "") + "</option>";
-    }).join("");
-    var cur = state.weeks.filter(function (w) { return w.current; })[0];
-    var exists = state.weeks.some(function (w) { return w.key === state.rankWeek; });
-    if (cur) state.rankWeek = cur.key;
-    else if (!exists) state.rankWeek = state.weeks.length ? state.weeks[state.weeks.length - 1].key : "";
-    $("#weekPicker").value = state.rankWeek;
-  }
-
   function loadRank() {
-    if (!configured) return;
     if (state.rankMode === "week") {
       if (!state.rankWeek) return;
-      var wk = state.weeks.filter(function (w) { return w.key === state.rankWeek; })[0];
-      rest("entries?select=*&week=eq." + encodeURIComponent(state.rankWeek) + "&order=created_at.desc")
-        .then(function (data) { state.entries = data || []; renderRank(wk ? wk.label : state.rankWeek); })
-        .catch(function (err) { toast(err.message, true); });
+      api("api/ranking/weekly?week=" + encodeURIComponent(state.rankWeek)).then(function (data) {
+        state.entries = data.items || [];
+        renderRank(data.label);
+      }).catch(function (err) { toast(err.message, true); });
     } else {
       var months = (state.selectedMonths.length ? state.selectedMonths.slice() : [monthStr(new Date())]).sort();
-      var filter = months.length === 1 ? "month=eq." + months[0] : "month=in.(" + months.join(",") + ")";
-      rest("entries?select=*&" + filter + "&order=created_at.desc")
-        .then(function (data) {
-          state.entries = data || [];
-          var label = months.length === 1 ? months[0] : months[0] + " ~ " + months[months.length - 1];
-          renderRank(label);
-        })
-        .catch(function (err) { toast(err.message, true); });
+      var label;
+      if (!state.selectedMonths.length) {
+        label = months[0];
+      } else if (months.length === 1) {
+        label = months[0];
+      } else {
+        label = months[0] + " ~ " + months[months.length - 1] + "（" + months.length + " 个月）";
+      }
+      api("api/entries?months=" + encodeURIComponent(months.join(","))).then(function (data) {
+        state.entries = data.items || [];
+        renderRank(label);
+      }).catch(function (err) { toast(err.message, true); });
     }
-  }
-
-  function entriesOfBranch(name) {
-    return state.entries.filter(function (e) { return e.branch_name === name; });
-  }
-
-  function countBy(list, key) {
-    var map = {};
-    list.forEach(function (e) { var k = e[key] || "未填写"; map[k] = (map[k] || 0) + 1; });
-    return Object.keys(map).map(function (k) { return { name: k, count: map[k] }; })
-      .sort(function (a, b) { return b.count - a.count; });
-  }
-
-  function moduleCounts(branch, items) {
-    var names = ((branch && branch.modules) || []).map(function (m) { return m.name; });
-    var counts = {};
-    names.forEach(function (n) { counts[n] = 0; });
-    items.forEach(function (e) {
-      var n = e.module_name || "未填写";
-      if (!(n in counts)) { counts[n] = 0; names.push(n); }
-      counts[n] += 1;
-    });
-    return names.map(function (n) { return { name: n, count: counts[n] }; })
-      .sort(function (a, b) { return b.count - a.count; });
   }
 
   function renderRank(periodLabel) {
@@ -499,7 +826,7 @@
     $("#periodFilter").classList.toggle("hidden", !isWeek);
     $("#monthFilter").classList.toggle("hidden", isWeek);
     $("#genNoticeBtn").classList.toggle("hidden", !isWeek);
-    $("#periodPill").textContent = periodLabel || "";
+    $("#periodPill").textContent = periodLabel || (isWeek ? state.rankWeek : "月度");
 
     var branchId = state.rankBranch ? Number(state.rankBranch) : null;
     var branch = branchId ? state.branches.filter(function (b) { return b.id === branchId; })[0] : null;
@@ -511,14 +838,50 @@
     } else {
       $("#allView").classList.add("hidden");
       $("#branchView").classList.remove("hidden");
-      renderBranchView(branch);
+      renderBranchView(branch, isWeek);
     }
+    if (isWeek && branch) refreshSession();
+    else stopSessionTimer();
+  }
+
+  function entriesOfBranch(name) {
+    return state.entries.filter(function (e) { return e.branch_name === name; });
+  }
+
+  function countBy(list, key) {
+    var map = {};
+    list.forEach(function (e) {
+      var k = e[key] || "未填写";
+      map[k] = (map[k] || 0) + 1;
+    });
+    return Object.keys(map).map(function (k) { return { name: k, count: map[k] }; })
+      .sort(function (a, b) { return b.count - a.count; });
+  }
+
+  // 模块计数：包含该分厂所有已维护模块，未提交的显示 0
+  function moduleCounts(branch, items) {
+    var names = ((branch && branch.modules) || []).map(function (m) { return m.name; });
+    var counts = {};
+    names.forEach(function (n) { counts[n] = 0; });
+    items.forEach(function (e) {
+      var n = e.module_name || "未填写";
+      if (!(n in counts)) { counts[n] = 0; names.push(n); }
+      counts[n] += 1;
+    });
+    return names.map(function (n) { return { name: n, count: counts[n] }; })
+      .sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name, "zh"); });
   }
 
   function renderAllView() {
+    // 分厂提交数量排行（排名 + 项目类型 + 模块占比 合并为一个板块）
     var rows = state.branches.map(function (b) {
       var items = entriesOfBranch(b.name);
-      return { name: b.name, total: items.length, types: countBy(items, "project_type_name"), mods: moduleCounts(b, items) };
+      return {
+        name: b.name,
+        total: items.length,
+        types: countBy(items, "project_type_name"),
+        mods: moduleCounts(b, items)
+      };
     }).sort(function (a, b) { return b.total - a.total; });
 
     function tags(arr) {
@@ -538,16 +901,43 @@
         "</div></div>";
     }).join("") : '<div class="card empty">当前周期暂无提交</div>';
 
-    $("#entryCount").textContent = state.entries.length + " 项";
-    $("#entryList").innerHTML = state.entries.length
-      ? state.entries.map(entryCard).join("")
-      : '<div class="card empty">当前周期暂无改善项目</div>';
+    // 优秀改善项目：全平台只展示最高分的 1 个
+    var isWeek = state.rankMode === "week";
+    var prefix = isWeek
+      ? "本周"
+      : (state.selectedMonths.length === 0
+        ? "本月"
+        : (state.selectedMonths.length === 1 ? state.selectedMonths[0] : "所选时段"));
+    $("#topSectionTitle").textContent = prefix + "优秀改善项目（各分厂第一名）";
+    var ranked = state.entries.filter(function (e) { return e.score_count > 0; })
+      .sort(function (a, c) {
+        if (c.avg_score !== a.avg_score) return c.avg_score - a.avg_score;
+        return c.score_count - a.score_count;
+      });
+    $("#branchTop").innerHTML = ranked.length
+      ? topProjectCard(ranked[0], prefix + "第 1 名")
+      : '<div class="card empty">' + prefix + "暂无已评分项目</div>";
   }
 
-  function renderBranchView(branch) {
+  function topProjectCard(it, badge) {
+    var cover = mediaUrl((it.after_photos && it.after_photos[0]) || (it.before_photos && it.before_photos[0]) || "");
+    return '<div class="top-card rank1">' +
+      '<span class="rank-badge">' + esc(badge) + "</span>" +
+      (cover ? '<img class="cover" src="' + cover + '" data-view="' + cover + '" alt="照片" />' : '<div class="cover"></div>') +
+      '<div class="info"><p class="title">' + esc(it.project_name) + "</p>" +
+      '<div class="meta">' + esc(it.branch_name) + " / " + esc(it.module_name) + " / " + esc(it.area_name) + "</div>" +
+      '<div class="meta">' + esc(it.project_type_name) + (it.promoter ? " · 推进员 " + esc(it.promoter) : "") + "</div>" +
+      '<div style="margin-top:8px"><button class="ba-btn" data-ba="' + it.id + '">导出BA</button></div></div>' +
+      '<div class="score"><b>' + it.avg_score.toFixed(1) + "</b><small>" + it.score_count + " 人评分</small></div>" +
+    "</div>";
+  }
+
+  function renderBranchView(branch, isWeek) {
     var items = entriesOfBranch(branch.name);
     $("#branchPill").textContent = branch.name;
+    $("#entryCountPill").textContent = items.length + " 项";
 
+    // 模块提交数量排名（包含未提交的模块，显示 0）
     var mods = moduleCounts(branch, items);
     var max = mods.length ? Math.max.apply(null, mods.map(function (r) { return r.count; })) : 0;
     $("#moduleRank").innerHTML = mods.length ? mods.map(function (r) {
@@ -555,41 +945,380 @@
       return '<div class="pk-row"><div class="pk-name">' + esc(r.name) + "</div>" +
         '<div class="pk-bar"><div class="pk-fill" style="width:' + w + '%"></div></div>' +
         '<div class="pk-count">' + r.count + "</div></div>";
-    }).join("") : '<div class="empty">暂无模块</div>';
+    }).join("") : '<div class="empty">暂无提交</div>';
 
-    $("#branchEntryCount").textContent = items.length + " 项";
+    $("#scorePanel").classList.toggle("hidden", !isWeek);
     $("#branchEntries").innerHTML = items.length
-      ? items.map(entryCard).join("")
+      ? items.map(function (e) { return entryCard(e, { score: isWeek }); }).join("")
       : '<div class="card empty">当前周期暂无改善项目</div>';
   }
 
-  function entryCard(it) {
+  function photoGroups(it) {
+    var html = "";
+    if (it.before_photos && it.before_photos.length) {
+      html += '<div class="photo-group-label">改善前</div><div class="entry-photos">' +
+        it.before_photos.map(function (u) {
+          var src = mediaUrl(u);
+          return '<div class="ph"><img src="' + src + '" data-view="' + src + '" alt="改善前" /><span>改善前</span></div>';
+        }).join("") + "</div>";
+    }
+    if (it.after_photos && it.after_photos.length) {
+      html += '<div class="photo-group-label">改善后</div><div class="entry-photos">' +
+        it.after_photos.map(function (u) {
+          var src = mediaUrl(u);
+          return '<div class="ph"><img src="' + src + '" data-view="' + src + '" alt="改善后" /><span>改善后</span></div>';
+        }).join("") + "</div>";
+    }
+    return html ? '<div class="photo-groups">' + html + "</div>" : "";
+  }
+
+  function entryCard(it, opts) {
+    opts = opts || {};
     var meta = [it.branch_name, it.project_type_name, it.module_name, it.area_name]
       .filter(function (x) { return x; }).map(esc).join(" / ");
     var modelLine = it.model_no ? '<div class="entry-sub">改善对象：' + esc(it.model_no) + "</div>" : "";
     var promoterLine = it.promoter ? " · 推进员 " + esc(it.promoter) : "";
-    return '<div class="entry">' +
-      '<div class="entry-head"><div>' +
-        '<div class="entry-person">' + esc(it.project_name) + "</div>" +
-        '<div class="entry-sub">' + meta + promoterLine + "</div>" +
-      "</div></div>" +
+    var scorerList = "";
+    var action = opts.score ? '<button class="score-btn" data-score="' + it.id + '">打分</button>' : "";
+    var baBtn = '<button class="ba-btn" data-ba="' + it.id + '">导出BA</button>';
+    return '<div class="entry' + (opts.compact ? " compact" : "") + '">' +
+      '<div class="entry-head">' +
+        '<div><div class="entry-person">' + esc(it.project_name) + "</div>" +
+        '<div class="entry-sub">' + meta + promoterLine + "</div></div>" +
+        '<div class="entry-score"><b>' + (it.score_count > 0 ? it.avg_score.toFixed(1) : "—") + "</b><small>" + (it.score_count > 0 ? it.score_count + " 人评分" : "未评分") + "</small></div>" +
+      "</div>" +
       '<div class="entry-content"><span class="desc-tag before">改善前</span>' + esc(it.before_content) + "</div>" +
       '<div class="entry-content"><span class="desc-tag after">改善后</span>' + esc(it.after_content) + "</div>" +
       modelLine + photoGroups(it) +
+      '<div class="entry-actions">' + baBtn + action + "</div>" +
     "</div>";
   }
 
-  function photoGroups(it) {
-    function group(label, urls) {
-      if (!urls || !urls.length) return "";
-      return '<div class="photo-group-label">' + label + '</div><div class="entry-photos">' +
-        urls.map(function (u) {
-          var src = mediaUrl(u);
-          return '<div class="ph"><img src="' + src + '" data-view="' + src + '" alt="' + label + '" /><span>' + label + "</span></div>";
-        }).join("") + "</div>";
+  // ---------------------------------------------------------------- scoring session
+  function stopSessionTimer() {
+    if (state.sessionTimer) { clearInterval(state.sessionTimer); state.sessionTimer = null; }
+  }
+
+  function refreshSession() {
+    var branchId = Number(state.rankBranch);
+    if (!branchId || !state.rankWeek) { $("#sessionText").textContent = "请选择分厂"; return; }
+    api("api/scoring/status?branch=" + branchId + "&week=" + encodeURIComponent(state.rankWeek))
+      .then(function (s) {
+        state.session = { active: !!s.active, remaining: s.remaining_seconds || 0, expiresAt: s.expires_at };
+        renderSession();
+        startSessionTimer();
+      }).catch(function () {});
+  }
+
+  function startSessionTimer() {
+    stopSessionTimer();
+    if (!state.session.active) return;
+    state.sessionTimer = setInterval(function () {
+      state.session.remaining -= 1;
+      if (state.session.remaining <= 0) {
+        state.session.active = false;
+        state.session.remaining = 0;
+        stopSessionTimer();
+        renderSession();
+      } else {
+        renderSession();
+      }
+    }, 1000);
+  }
+
+  function fmtRemain(sec) {
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    return (m < 10 ? "0" + m : m) + ":" + (s < 10 ? "0" + s : s);
+  }
+
+  function renderSession() {
+    var el = $("#sessionText");
+    var btn = $("#startScoreBtn");
+    if (state.session.active) {
+      el.className = "active";
+      el.textContent = "评分进行中，剩余 " + fmtRemain(state.session.remaining);
+      btn.textContent = "重新开始（30分钟）";
+    } else {
+      el.className = "";
+      el.textContent = "评分未开始";
+      btn.textContent = "开始评分";
     }
-    var html = group("改善前", it.before_photos) + group("改善后", it.after_photos);
-    return html ? '<div class="photo-groups">' + html + "</div>" : "";
+  }
+
+  function startScoring() {
+    var branchId = Number(state.rankBranch);
+    if (!branchId || !state.rankWeek) { toast("请先选择分厂和周期", true); return; }
+    var key = window.prompt("请输入管理密钥以开启评分（30 分钟内可打分）");
+    if (!key) return;
+    api("api/scoring/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Key": key },
+      body: { branchId: branchId, week: state.rankWeek }
+    }).then(function (res) {
+      state.session = { active: true, remaining: res.remaining_seconds || 1800, expiresAt: res.expires_at };
+      renderSession();
+      startSessionTimer();
+      toast("评分已开启，30 分钟内可打分");
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  // ---------------------------------------------------------------- stars
+  function buildStars() {
+    $("#starRow").innerHTML = [0, 1, 2, 3, 4].map(function (i) {
+      return '<span class="star" data-star="' + i + '"><span class="base">★</span><span class="fill"></span></span>';
+    }).join("");
+  }
+
+  function renderStars() {
+    var pts = state.scorePoints;
+    $all(".star", $("#starRow")).forEach(function (el, i) {
+      var fill = Math.max(0, Math.min(2, pts - i * 2));
+      el.querySelector(".fill").style.width = (fill * 50) + "%";
+    });
+    $("#starPoints").textContent = pts;
+  }
+
+  function openScore(entryId) {
+    if (!state.session.active) { toast("请先点击「开始评分」（需密钥）", true); return; }
+    var entry = state.entries.filter(function (x) { return x.id === entryId; })[0];
+    if (!entry) return;
+    state.scoreEntryId = entryId;
+    state.scorePoints = 0;
+    $("#scoreTarget").innerHTML = '<b>' + esc(entry.project_name) + "</b>" +
+      '<div style="margin-top:4px">' + esc(entry.branch_name) + " / " + esc(entry.module_name) + " / " + esc(entry.area_name) + "</div>";
+    $("#scorerInput").value = localStorage.getItem("improvement_scorer") || lastName() || "";
+    renderStars();
+    $("#scoreModal").classList.remove("hidden");
+  }
+
+  function closeScore() {
+    $("#scoreModal").classList.add("hidden");
+    state.scoreEntryId = null;
+  }
+
+  function saveScore() {
+    var scorer = $("#scorerInput").value.trim();
+    if (!scorer) { toast("请填写打分人姓名", true); return; }
+    if (!state.session.active) { toast("评分窗口已结束", true); return; }
+    localStorage.setItem("improvement_scorer", scorer);
+    rememberName(scorer);
+    api("api/scores", {
+      method: "POST",
+      body: { entryId: state.scoreEntryId, scorer: scorer, score: state.scorePoints }
+    }).then(function () {
+      toast("打分成功：" + state.scorePoints + " 分");
+      closeScore();
+      loadRank();
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  // ---------------------------------------------------------------- detail
+  function openDetail() {
+    var branchId = Number(state.rankBranch);
+    if (!branchId) return;
+    var key = window.prompt("请输入管理密钥以查看打分明细");
+    if (!key) return;
+    var url = "api/scores?branch=" + branchId;
+    if (state.rankMode === "week") url += "&week=" + encodeURIComponent(state.rankWeek);
+    api(url, { headers: { "X-Admin-Key": key } }).then(function (data) {
+      var items = data.items || [];
+      var body = $("#detailBody");
+      if (!items.length) {
+        body.innerHTML = '<div class="detail-empty">暂无打分记录</div>';
+      } else {
+        var groups = {};
+        var order = [];
+        items.forEach(function (r) {
+          if (!groups[r.entry_id]) { groups[r.entry_id] = { name: r.project_name, rows: [] }; order.push(r.entry_id); }
+          groups[r.entry_id].rows.push(r);
+        });
+        var html = '<table class="detail-table"><thead><tr><th>项目</th><th>打分人</th><th>分数</th></tr></thead><tbody>';
+        order.forEach(function (id) {
+          var g = groups[id];
+          g.rows.forEach(function (r, i) {
+            html += "<tr>" +
+              (i === 0 ? '<td class="detail-project" rowspan="' + g.rows.length + '">' + esc(g.name) + "</td>" : "") +
+              "<td>" + esc(r.scorer) + "</td><td>" + r.score + " 分</td></tr>";
+          });
+        });
+        html += "</tbody></table>";
+        body.innerHTML = html;
+      }
+      $("#detailModal").classList.remove("hidden");
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  // ---------------------------------------------------------------- admin
+  function adminLogin(silent) {
+    var key = $("#adminKeyInput").value.trim() || state.adminKey;
+    if (!key) { toast("请输入管理密钥", true); return; }
+    api("api/admin/login", { method: "POST", body: { key: key } }).then(function () {
+      state.adminKey = key;
+      sessionStorage.setItem("improvement_admin_key", key);
+      $("#adminGate").classList.add("hidden");
+      $("#adminPanel").classList.remove("hidden");
+      toast("已进入管理模式");
+      loadAdminData();
+    }).catch(function (err) {
+      if (!silent) toast(err.message, true);
+      state.adminKey = "";
+      sessionStorage.removeItem("improvement_admin_key");
+    });
+  }
+
+  function adminLogout() {
+    state.adminKey = "";
+    sessionStorage.removeItem("improvement_admin_key");
+    $("#adminKeyInput").value = "";
+    $("#adminGate").classList.remove("hidden");
+    $("#adminPanel").classList.add("hidden");
+    toast("已退出管理");
+  }
+
+  function loadAdminData() {
+    var wk = state.adminWeek
+      ? Promise.resolve({ week: state.adminWeek })
+      : api("api/current-week");
+    wk.then(function (cw) {
+      state.adminWeek = cw.week;
+      return Promise.all([
+        api("api/bootstrap"),
+        api("api/entries?week=" + encodeURIComponent(cw.week))
+      ]);
+    }).then(function (results) {
+      state.projectTypes = results[0].projectTypes || [];
+      state.branches = results[0].branches || [];
+      state.adminEntries = results[1].items || [];
+      populateProjectTypes();
+      populateBranches();
+      populateBranchFilter();
+      renderTypeChips();
+      renderAdminBranches();
+      renderAdminEntries(state.adminEntries);
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function renderTypeChips() {
+    var wrap = $("#typeChips");
+    wrap.innerHTML = state.projectTypes.length ? state.projectTypes.map(function (t) {
+      return '<span class="chip">' + esc(t.name) + '<button data-del-type="' + t.id + '">✕</button></span>';
+    }).join("") : '<span class="pk-sub">暂无项目类型</span>';
+  }
+
+  function renderAdminBranches() {
+    if (!state.adminKey) return;
+    var wrap = $("#branchList");
+    if (!state.branches.length) {
+      wrap.innerHTML = '<div class="card empty">还没有分厂，请先新增</div>';
+      return;
+    }
+    wrap.innerHTML = state.branches.map(function (b) {
+      var moduleChips = b.modules.map(function (m) {
+        return '<span class="chip">' + esc(m.name) + '<button data-del-module="' + m.id + '">✕</button></span>';
+      }).join("") || '<span class="pk-sub">暂无模块</span>';
+      var areaChips = b.areas.map(function (a) {
+        return '<span class="chip">' + esc(a.name) + '<button data-del-area="' + a.id + '">✕</button></span>';
+      }).join("") || '<span class="pk-sub">暂无改善区域</span>';
+      return '<div class="branch-card" data-branch="' + b.id + '">' +
+        '<div class="branch-head"><h3>' + esc(b.name) + "</h3>" +
+        '<button class="link-danger" data-del-branch="' + b.id + '">删除分厂</button></div>' +
+        '<div class="sub-label">模块（改善人所属模块）</div><div class="chips">' + moduleChips + "</div>" +
+        '<div class="inline-form"><input type="text" class="new-module" placeholder="新增模块" maxlength="20" />' +
+        '<button class="ghost-btn" data-add-module="' + b.id + '">添加模块</button></div>' +
+        '<div class="sub-label">改善区域</div><div class="chips">' + areaChips + "</div>" +
+        '<div class="inline-form"><input type="text" class="new-area" placeholder="新增改善区域" maxlength="20" />' +
+        '<button class="ghost-btn" data-add-area="' + b.id + '">添加区域</button></div>' +
+      "</div>";
+    }).join("");
+  }
+
+  function renderAdminEntries(items) {
+    $("#adminEntryCount").textContent = items.length + " 项";
+    var wrap = $("#adminEntryList");
+    wrap.innerHTML = items.length ? items.map(function (it) {
+      return entryCard(it, { compact: true }).replace(
+        '<div class="entry-actions">',
+        '<div class="entry-actions">' +
+          '<button class="score-btn" data-edit-entry="' + it.id + '">修改</button>' +
+          '<button class="link-danger" data-del-entry="' + it.id + '">删除</button>'
+      );
+    }).join("") : '<div class="card empty">本周暂无改善项目</div>';
+  }
+
+  function closeEdit() {
+    $("#editModal").classList.add("hidden");
+    state.editEntry = null;
+  }
+
+  function openEdit(id) {
+    var it = state.adminEntries.filter(function (x) { return x.id === id; })[0];
+    if (!it) return;
+    var branch = state.branches.filter(function (b) {
+      return (it.branch_id && b.id === it.branch_id) || b.name === it.branch_name;
+    })[0];
+    if (!branch) { toast("所属分厂已删除，无法修改", true); return; }
+    state.editEntry = it;
+    $("#editProjectName").value = it.project_name || "";
+    $("#editModelNo").value = it.model_no || "";
+    $("#editBefore").value = it.before_content || "";
+    $("#editAfter").value = it.after_content || "";
+    $("#editPromoter").value = it.promoter || "";
+    $("#editProjectType").innerHTML = state.projectTypes.map(function (t) {
+      return '<option value="' + t.id + '">' + esc(t.name) + "</option>";
+    }).join("");
+    $("#editProjectType").value = it.project_type_id || "";
+    $("#editModule").innerHTML = branch.modules.map(function (m) {
+      return '<option value="' + m.id + '">' + esc(m.name) + "</option>";
+    }).join("");
+    $("#editModule").value = it.module_id || "";
+    $("#editArea").innerHTML = branch.areas.map(function (a) {
+      return '<option value="' + a.id + '">' + esc(a.name) + "</option>";
+    }).join("");
+    $("#editArea").value = it.area_id || "";
+    $("#editModal").classList.remove("hidden");
+  }
+
+  function saveEdit() {
+    var it = state.editEntry;
+    if (!it) return;
+    var payload = {
+      kind: "entry", action: "update", id: it.id,
+      projectName: $("#editProjectName").value.trim(),
+      projectTypeId: Number($("#editProjectType").value),
+      moduleId: Number($("#editModule").value),
+      areaId: Number($("#editArea").value),
+      modelNo: $("#editModelNo").value.trim(),
+      beforeContent: $("#editBefore").value.trim(),
+      afterContent: $("#editAfter").value.trim(),
+      promoter: $("#editPromoter").value.trim()
+    };
+    if (!payload.projectTypeId || !payload.moduleId || !payload.areaId) {
+      toast("项目类型/模块/改善区域不能为空", true);
+      return;
+    }
+    if (!payload.projectName || !payload.beforeContent || !payload.afterContent) {
+      toast("项目名称、改善前/后描述不能为空", true);
+      return;
+    }
+    adminPost(payload).then(function () {
+      toast("已保存修改");
+      closeEdit();
+      loadAdminData();
+      loadRank();
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function adminPost(body) {
+    return api("api/admin/data", { method: "POST", admin: true, body: body });
+  }
+
+  function addBranch() {
+    var name = window.prompt("请输入新分厂名称");
+    if (!name || !name.trim()) return;
+    adminPost({ kind: "branch", action: "create", name: name.trim() })
+      .then(function () { toast("已新增分厂"); loadAdminData(); })
+      .catch(function (err) { toast(err.message, true); });
   }
 
   function cnNum(n) {
@@ -648,8 +1377,10 @@
       t.addEventListener("click", function () { switchTab(t.dataset.tab); });
     });
     $("#refreshBtn").addEventListener("click", function () {
-      loadBase();
-      if (state.rankMode === "week") loadRank(); else loadRank();
+      loadBootstrap();
+      loadMonths().then(function () { return loadWeeksForMonth(state.rankMonth); })
+        .then(function () { loadRank(); });
+      if (state.adminKey) loadAdminData();
       toast("已刷新");
     });
 
@@ -685,6 +1416,7 @@
       if (del) { state.photos.after.splice(Number(del.dataset.index), 1); renderPhotos("after"); }
     });
 
+    // ranking filters
     $all("#rankSwitch .seg").forEach(function (s) {
       s.addEventListener("click", function () {
         state.rankMode = s.dataset.rank;
@@ -699,14 +1431,12 @@
     $("#monthPickerRank").addEventListener("change", function () {
       state.rankMonth = this.value;
       state.rankWeek = "";
-      loadWeeksForMonth(state.rankMonth);
-      loadRank();
+      loadWeeksForMonth(state.rankMonth).then(loadRank);
     });
     $("#weekPicker").addEventListener("change", function () {
       state.rankWeek = this.value;
       loadRank();
     });
-
     $("#monthDropdownBtn").addEventListener("click", function (e) {
       e.stopPropagation();
       $("#monthMenu").classList.toggle("hidden");
@@ -722,8 +1452,9 @@
     $("#monthMenu").addEventListener("change", function (e) {
       var cb = e.target.closest('input[type="checkbox"]');
       if (!cb) return;
-      var i = state.selectedMonths.indexOf(cb.value);
-      if (cb.checked && i === -1) state.selectedMonths.push(cb.value);
+      var m = cb.value;
+      var i = state.selectedMonths.indexOf(m);
+      if (cb.checked && i === -1) state.selectedMonths.push(m);
       if (!cb.checked && i !== -1) state.selectedMonths.splice(i, 1);
       renderMonthMenu();
       loadRank();
@@ -732,10 +1463,63 @@
       var menu = $("#monthMenu");
       if (menu) menu.classList.add("hidden");
     });
+    $("#exportBtn").addEventListener("click", function () {
+      var months = (state.selectedMonths.length ? state.selectedMonths.slice() : [monthStr(new Date())]).sort();
+      var url = "api/export?months=" + encodeURIComponent(months.join(","));
+      if (state.rankBranch) url += "&branch=" + encodeURIComponent(state.rankBranch);
+      toast("正在生成 Excel…");
+      downloadFile(url, "改善明细.xlsx");
+    });
 
+    // score session + stars
+    $("#startScoreBtn").addEventListener("click", startScoring);
+    $("#scoreDetailBtn").addEventListener("click", openDetail);
+    $("#closeDetail").addEventListener("click", function () { $("#detailModal").classList.add("hidden"); });
+    $("#detailModal").addEventListener("click", function (e) { if (e.target === this) this.classList.add("hidden"); });
+
+    buildStars();
+    renderStars();
+    $("#starRow").addEventListener("click", function (e) {
+      var star = e.target.closest(".star");
+      if (!star) return;
+      var idx = Number(star.dataset.star);
+      var rect = star.getBoundingClientRect();
+      var left = (e.clientX - rect.left) < rect.width / 2;
+      state.scorePoints = idx * 2 + (left ? 1 : 2);
+      renderStars();
+    });
+    $("#clearScoreBtn").addEventListener("click", function () { state.scorePoints = 0; renderStars(); });
+    $("#closeScore").addEventListener("click", closeScore);
+    $("#cancelScore").addEventListener("click", closeScore);
+    $("#saveScore").addEventListener("click", saveScore);
+    $("#scoreModal").addEventListener("click", function (e) { if (e.target === this) closeScore(); });
+
+    $("#closeEdit").addEventListener("click", closeEdit);
+    $("#cancelEdit").addEventListener("click", closeEdit);
+    $("#saveEdit").addEventListener("click", saveEdit);
+    $("#editModal").addEventListener("click", function (e) { if (e.target === this) closeEdit(); });
+
+    // delegated: score / photo / delete entry
     document.addEventListener("click", function (e) {
+      var baBtn = e.target.closest("[data-ba]");
+      if (baBtn) {
+        toast("正在生成 BA…");
+        downloadFile("api/export-ba?entryId=" + baBtn.dataset.ba, "BA改善一页纸.pptx");
+        return;
+      }
+      var scoreBtn = e.target.closest("[data-score]");
+      if (scoreBtn) { openScore(Number(scoreBtn.dataset.score)); return; }
       var view = e.target.closest("[data-view]");
-      if (view) { $("#viewerImg").src = view.dataset.view; $("#photoViewer").classList.remove("hidden"); }
+      if (view) { $("#viewerImg").src = view.dataset.view; $("#photoViewer").classList.remove("hidden"); return; }
+      var editBtn = e.target.closest("[data-edit-entry]");
+      if (editBtn) { openEdit(Number(editBtn.dataset.editEntry)); return; }
+      var delEntry = e.target.closest("[data-del-entry]");
+      if (delEntry) {
+        if (!window.confirm("确定删除这条改善项目？")) return;
+        adminPost({ kind: "entry", action: "delete", id: Number(delEntry.dataset.delEntry) })
+          .then(function () { toast("已删除"); loadAdminData(); loadRank(); })
+          .catch(function (err) { toast(err.message, true); });
+      }
     });
     $("#photoViewer").addEventListener("click", function () { this.classList.add("hidden"); });
 
@@ -744,36 +1528,121 @@
     $("#closeNotice").addEventListener("click", function () { $("#noticeModal").classList.add("hidden"); });
     $("#closeNotice2").addEventListener("click", function () { $("#noticeModal").classList.add("hidden"); });
     $("#noticeModal").addEventListener("click", function (e) { if (e.target === this) this.classList.add("hidden"); });
+
+    // admin
+    $("#adminLoginBtn").addEventListener("click", function () { adminLogin(false); });
+    $("#adminKeyInput").addEventListener("keydown", function (e) { if (e.key === "Enter") adminLogin(false); });
+    $("#adminLogoutBtn").addEventListener("click", adminLogout);
+    $("#addBranchBtn").addEventListener("click", addBranch);
+    $("#addTypeBtn").addEventListener("click", function () {
+      var name = $("#newTypeInput").value.trim();
+      if (!name) { toast("请输入项目类型名称", true); return; }
+      adminPost({ kind: "project_type", action: "create", name: name })
+        .then(function () { $("#newTypeInput").value = ""; toast("已添加项目类型"); loadAdminData(); })
+        .catch(function (err) { toast(err.message, true); });
+    });
+    $("#newTypeInput").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); $("#addTypeBtn").click(); }
+    });
+    $("#typeChips").addEventListener("click", function (e) {
+      var del = e.target.closest("[data-del-type]");
+      if (!del) return;
+      if (!window.confirm("删除项目类型？已有记录会保留原类型名称。")) return;
+      adminPost({ kind: "project_type", action: "delete", id: Number(del.dataset.delType) })
+        .then(function () { toast("已删除项目类型"); loadAdminData(); })
+        .catch(function (err) { toast(err.message, true); });
+    });
+    $("#changeKeyBtn").addEventListener("click", function () {
+      var nk = $("#newKeyInput").value.trim();
+      if (nk.length < 4) { toast("新密钥至少 4 位", true); return; }
+      api("api/admin/key", { method: "POST", admin: true, body: { newKey: nk } })
+        .then(function () {
+          state.adminKey = nk;
+          sessionStorage.setItem("improvement_admin_key", nk);
+          $("#newKeyInput").value = "";
+          toast("密钥已更新，请牢记");
+        }).catch(function (err) { toast(err.message, true); });
+    });
+
+    $("#branchList").addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      var t = e.target;
+      var card = t.closest(".branch-card");
+      if (!card) return;
+      if (t.classList.contains("new-module")) { e.preventDefault(); var mb = $("[data-add-module]", card); if (mb) mb.click(); }
+      else if (t.classList.contains("new-area")) { e.preventDefault(); var ab = $("[data-add-area]", card); if (ab) ab.click(); }
+    });
+    $("#branchList").addEventListener("click", function (e) {
+      var delBranch = e.target.closest("[data-del-branch]");
+      if (delBranch) {
+        if (!window.confirm("删除分厂会同时删除其模块和改善区域，确定？")) return;
+        adminPost({ kind: "branch", action: "delete", id: Number(delBranch.dataset.delBranch) })
+          .then(function () { toast("已删除分厂"); loadAdminData(); })
+          .catch(function (err) { toast(err.message, true); });
+        return;
+      }
+      var delModule = e.target.closest("[data-del-module]");
+      if (delModule) {
+        adminPost({ kind: "module", action: "delete", id: Number(delModule.dataset.delModule) })
+          .then(function () { toast("已删除模块"); loadAdminData(); })
+          .catch(function (err) { toast(err.message, true); });
+        return;
+      }
+      var delArea = e.target.closest("[data-del-area]");
+      if (delArea) {
+        adminPost({ kind: "area", action: "delete", id: Number(delArea.dataset.delArea) })
+          .then(function () { toast("已删除改善区域"); loadAdminData(); })
+          .catch(function (err) { toast(err.message, true); });
+        return;
+      }
+      var addModule = e.target.closest("[data-add-module]");
+      if (addModule) {
+        var card = addModule.closest(".branch-card");
+        var input = $(".new-module", card);
+        var name = input.value.trim();
+        if (!name) { toast("请输入模块名称", true); return; }
+        adminPost({ kind: "module", action: "create", branchId: Number(addModule.dataset.addModule), name: name })
+          .then(function () { toast("已添加模块"); loadAdminData(); })
+          .catch(function (err) { toast(err.message, true); });
+        return;
+      }
+      var addArea = e.target.closest("[data-add-area]");
+      if (addArea) {
+        var card2 = addArea.closest(".branch-card");
+        var input2 = $(".new-area", card2);
+        var name2 = input2.value.trim();
+        if (!name2) { toast("请输入改善区域名称", true); return; }
+        adminPost({ kind: "area", action: "create", branchId: Number(addArea.dataset.addArea), name: name2 })
+          .then(function () { toast("已添加改善区域"); loadAdminData(); })
+          .catch(function (err) { toast(err.message, true); });
+      }
+    });
   }
 
   // ---------------------------------------------------------------- init
   function init() {
     bind();
     refreshNameSuggestions();
-    var saved = lastName();
-    if (saved) $("#promoterInput").value = saved;
-    initWeekSelectors();
-    var qsWeek = (location.search.match(/[?&]week=([^&]+)/) || [])[1];
-    if (qsWeek) {
-      state.rankWeek = decodeURIComponent(qsWeek);
-      if ($("#weekPicker").querySelector('option[value="' + state.rankWeek + '"]')) {
-        $("#weekPicker").value = state.rankWeek;
-      }
-    }
-    var qsBranch = (location.search.match(/[?&]branch=([^&]+)/) || [])[1];
-    if (qsBranch) {
-      state.rankBranch = decodeURIComponent(qsBranch);
-      $("#branchFilter").value = state.rankBranch;
-    }
+    var savedName = lastName();
+    if (savedName && !$("#promoterInput").value) $("#promoterInput").value = savedName;
 
-    if (!configured) {
-      toast("请先在 config.js 里填写 Supabase URL 和 anon key", true);
-      return;
-    }
-    loadBase().then(function () {
-      if (location.hash === "#rank") switchTab("rank");
-      else loadRank();
-    }).catch(function (err) { toast(err.message, true); });
+    api("api/config").then(function (cfg) {
+      if (cfg.title) {
+        document.title = cfg.title;
+        var h = document.querySelector(".brand-text h1");
+        if (h) h.textContent = cfg.title.replace("331 ", "");
+      }
+    }).catch(function () {});
+
+    loadBootstrap().then(function () {
+      if (state.adminKey) adminLogin(true);
+    }).catch(function (err) { toast("加载基础数据失败：" + err.message, true); });
+
+    loadMonths().then(function () {
+      return loadWeeksForMonth(state.rankMonth);
+    }).then(function () {
+      loadRank();
+    }).catch(function () { loadRank(); });
   }
 
   init();

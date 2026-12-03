@@ -21,7 +21,7 @@
       <span class="brand-badge">331</span>
       <div class="brand-text">
         <h1>改善平台</h1>
-        <p>改善 · 评比</p>
+        <p id="topSub">改善 · 打分 · 评比</p>
       </div>
     </div>
     <button id="refreshBtn" class="icon-btn" title="刷新">⟳</button>
@@ -37,8 +37,8 @@
 
       <form id="entryForm" class="card">
         <div class="field">
-          <label>分厂<span class="label-hint">你所在的分厂</span></label>
-          <select id="branchSelect" required></select>
+            <label>分厂<span class="label-hint">你所在的分厂</span></label>
+            <select id="branchSelect" required></select>
         </div>
 
         <div class="field-row">
@@ -54,23 +54,23 @@
 
         <div class="field-row">
           <div class="field">
-            <label>项目名称<span class="label-hint">自动生成，也可手动改</span></label>
-            <input id="projectInput" type="text" maxlength="120" placeholder="自动生成，也可手动修改" />
-          </div>
-          <div class="field">
-            <label>项目类型<span class="label-hint">你改善的成果</span></label>
-            <select id="projectTypeSelect" required></select>
-          </div>
-        </div>
-
-        <div class="field-row">
-          <div class="field">
             <label>改善区域<span class="label-hint">你改善的区域/线体</span></label>
             <select id="areaSelect" required></select>
           </div>
           <div class="field">
             <label>改善对象<span class="label-hint">你改善的型号/品类</span></label>
             <input id="modelInput" type="text" maxlength="50" placeholder="如 AT6" />
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label>项目类型<span class="label-hint">你改善的成果</span></label>
+            <select id="projectTypeSelect" required></select>
+          </div>
+          <div class="field">
+            <label>项目名称（可修改）</label>
+            <input id="projectInput" type="text" maxlength="120" placeholder="自动生成，也可手动修改" />
           </div>
         </div>
 
@@ -99,7 +99,7 @@
         </div>
 
         <button type="submit" class="primary-btn" id="submitBtn">提交改善</button>
-        <p class="hint">照片会自动压缩后上传，每组最多 4 张。</p>
+        <p class="hint">照片在手机上会自动压缩后上传，每组最多 4 张。</p>
       </form>
     </section>
 
@@ -128,7 +128,10 @@
               <div class="dropdown-menu hidden" id="monthMenu"></div>
             </div>
           </div>
-          <p class="hint" style="text-align:left;margin:4px 0 0">可多选月份；未选择时默认统计当月。</p>
+          <div class="filter-line">
+            <button id="exportBtn" class="ghost-btn" style="flex:1">导出改善明细 Excel（含照片）</button>
+          </div>
+          <p class="hint" style="text-align:left;margin:4px 0 0">点开下拉勾选月份，可多选；未选择时默认统计当月。</p>
         </div>
       </div>
 
@@ -136,8 +139,8 @@
         <div class="section-title"><span>分厂提交数量排行</span><span class="pill" id="periodPill"></span></div>
         <div id="branchRank" class="rank-list"></div>
 
-        <div class="section-title"><span>改善项目</span><span class="pill" id="entryCount">0 项</span></div>
-        <div id="entryList" class="entry-list"></div>
+        <div class="section-title"><span id="topSectionTitle">各分厂优秀改善项目</span></div>
+        <div id="branchTop" class="branch-list"></div>
       </div>
 
       <div id="branchView" class="hidden">
@@ -147,11 +150,65 @@
         <div class="section-title">
           <span>改善项目</span>
           <span style="display:flex;align-items:center;gap:8px">
-            <span class="pill" id="branchEntryCount">0 项</span>
+            <span class="pill" id="entryCountPill">0 项</span>
             <button id="genNoticeBtn" class="ghost-btn hidden">生成验收通知</button>
           </span>
         </div>
+        <div id="scorePanel" class="card score-panel hidden">
+          <div class="score-panel-head">
+            <span id="sessionText">评分未开始</span>
+            <button id="startScoreBtn" class="ghost-btn">开始评分</button>
+          </div>
+          <button id="scoreDetailBtn" class="text-btn" style="margin:8px 0 0 auto;display:block">查看打分明细</button>
+        </div>
         <div id="branchEntries" class="entry-list"></div>
+      </div>
+    </section>
+
+    <!-- ========== 管理 ========== -->
+    <section class="page" id="page-admin">
+      <div class="hero">
+        <h2>管理设置</h2>
+        <p>项目类型全局统一维护；各分厂分别维护模块与改善区域。</p>
+      </div>
+
+      <div class="card" id="adminGate">
+        <div class="field">
+          <label>管理密钥</label>
+          <input id="adminKeyInput" type="password" placeholder="请输入管理密钥" />
+        </div>
+        <button id="adminLoginBtn" class="primary-btn">进入管理</button>
+        <p class="hint">默认密钥见启动窗口，登录后可在下方修改。</p>
+      </div>
+
+      <div id="adminPanel" class="hidden">
+        <p class="hint" style="text-align:left;margin:0 4px 10px">所有维护都是即时保存：填好名称后点旁边的「添加」按钮（或按回车）即可，无需额外保存；删除点 ✕。</p>
+        <div class="section-title"><span>项目类型（全局）</span></div>
+        <div class="card">
+          <div class="chips" id="typeChips"></div>
+          <div class="inline-form">
+            <input type="text" id="newTypeInput" placeholder="新增项目类型" maxlength="20" />
+            <button class="ghost-btn" id="addTypeBtn">添加</button>
+          </div>
+          <p class="hint" style="text-align:left">项目类型统一后，所有分厂共用。</p>
+        </div>
+
+        <div class="section-title"><span>分厂 · 模块 · 改善区域</span><button id="addBranchBtn" class="ghost-btn">+ 新增分厂</button></div>
+        <div id="branchList" class="branch-list"></div>
+
+        <div class="section-title"><span>本周项目</span><span class="pill" id="adminEntryCount">0 项</span></div>
+        <p class="hint" style="text-align:left;margin:-4px 4px 8px">只可修改/删除当周的项目。</p>
+        <div id="adminEntryList" class="entry-list compact"></div>
+
+        <div class="card key-card">
+          <div class="field">
+            <label>修改管理密钥</label>
+            <input id="newKeyInput" type="text" placeholder="新密钥，至少 4 位" />
+          </div>
+          <button id="changeKeyBtn" class="ghost-btn">保存新密钥</button>
+        </div>
+
+        <button id="adminLogoutBtn" class="text-btn">退出管理</button>
       </div>
     </section>
   </main>
@@ -163,12 +220,109 @@
     <button class="tab" data-tab="rank">
       <span class="tab-ico">★</span><span>榜单</span>
     </button>
+    <button class="tab" data-tab="admin">
+      <span class="tab-ico">⚙</span><span>管理</span>
+    </button>
   </nav>
 
+  <!-- 隐藏文件选择 -->
   <input type="file" id="filePicker" accept="image/*" multiple hidden />
   <input type="file" id="cameraPicker" accept="image/*" capture="environment" hidden />
   <datalist id="deviceNames"></datalist>
 
+  <!-- 打分弹窗 -->
+  <div class="modal-mask hidden" id="scoreModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>给改善项目打分</h3>
+        <button class="icon-btn" id="closeScore">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="score-target" id="scoreTarget"></div>
+        <div class="field">
+          <label>打分人</label>
+          <input id="scorerInput" type="text" maxlength="20" placeholder="输入或选择你的姓名" list="deviceNames" />
+        </div>
+        <div class="field">
+          <label>分数<span class="label-hint">满分 5 星 = 10 分，半星 = 1 分</span></label>
+          <div class="star-row" id="starRow"></div>
+          <div class="star-value">
+            <span id="starPoints">0</span> 分 / 10 分
+            <button type="button" class="link-mini" id="clearScoreBtn">清零</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="ghost-btn" id="cancelScore">取消</button>
+        <button class="primary-btn" id="saveScore">提交分数</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 打分明细 -->
+  <div class="modal-mask hidden" id="detailModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>打分明细</h3>
+        <button class="icon-btn" id="closeDetail">✕</button>
+      </div>
+      <div class="modal-body" id="detailBody"></div>
+    </div>
+  </div>
+
+  <!-- 修改项目 -->
+  <div class="modal-mask hidden" id="editModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>修改改善项目</h3>
+        <button class="icon-btn" id="closeEdit">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>项目名称</label>
+          <input id="editProjectName" type="text" maxlength="120" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>项目类型</label>
+            <select id="editProjectType"></select>
+          </div>
+          <div class="field">
+            <label>改善对象/型号</label>
+            <input id="editModelNo" type="text" maxlength="50" />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>所属模块</label>
+            <select id="editModule"></select>
+          </div>
+          <div class="field">
+            <label>改善区域</label>
+            <select id="editArea"></select>
+          </div>
+        </div>
+        <div class="field">
+          <label>改善前内容描述</label>
+          <textarea id="editBefore" rows="3" maxlength="1200"></textarea>
+        </div>
+        <div class="field">
+          <label>改善后内容描述</label>
+          <textarea id="editAfter" rows="3" maxlength="1200"></textarea>
+        </div>
+        <div class="field">
+          <label>改善推进员</label>
+          <input id="editPromoter" type="text" maxlength="30" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="ghost-btn" id="cancelEdit">取消</button>
+        <button class="primary-btn" id="saveEdit">保存修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 图片预览 -->
   <div class="modal-mask hidden" id="noticeModal">
     <div class="modal">
       <div class="modal-head">
@@ -188,9 +342,12 @@
   <div class="viewer-mask hidden" id="photoViewer">
     <img id="viewerImg" alt="预览" />
   </div>
+
   <div id="toast" class="toast hidden"></div>
 
   <script src="config.js"></script>
+  <script src="exceljs.min.js"></script>
+  <script src="jszip.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
