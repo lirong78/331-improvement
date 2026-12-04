@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>照片上传自测</title>
+  <style>
+    body { font-family: -apple-system, "Microsoft YaHei", sans-serif; padding: 16px; background: #f5f6f8; color: #1f2937; }
+    h2 { margin: 0 0 12px; }
+    .box { background: #fff; border-radius: 12px; padding: 12px; margin: 10px 0; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+    .box b { color: #0f766e; }
+    img { max-width: 300px; max-height: 300px; border: 1px solid #ddd; border-radius: 8px; margin-top: 8px; display: block; }
+    input[type=file] { font-size: 16px; }
+    .status { font-weight: 600; color: #b45309; }
+  </style>
+</head>
+<body>
+  <h2>照片上传自测</h2>
+  <p>选一张 JPG / PNG，页面会显示三件事：文件信息、直接预览、压缩后预览。</p>
+  <input type="file" id="f" accept="image/*" />
+  <div class="box">文件信息：<span id="info">未选择</span></div>
+  <div class="box"><b>直接预览</b>（不压缩）：<div id="direct"></div></div>
+  <div class="box"><b>压缩后预览</b>（系统实际使用的逻辑）：<div id="compressed"></div></div>
+  <div class="box">状态：<span id="status" class="status">-</span></div>
+
+  <script>
+    document.getElementById("f").addEventListener("change", function () {
+      var file = this.files[0];
+      var info = document.getElementById("info");
+      var status = document.getElementById("status");
+      var direct = document.getElementById("direct");
+      var compressed = document.getElementById("compressed");
+      direct.innerHTML = "";
+      compressed.innerHTML = "";
+      if (!file) { info.textContent = "未选择"; status.textContent = "-"; return; }
+      info.textContent = file.name + " / " + (file.type || "未知类型") + " / " + Math.round(file.size / 1024) + " KB";
+
+      var directImg = document.createElement("img");
+      directImg.src = URL.createObjectURL(file);
+      directImg.onerror = function () { status.textContent = "直接预览失败：浏览器无法显示这个文件"; };
+      direct.appendChild(directImg);
+
+      status.textContent = "正在读取/压缩…";
+      var reader = new FileReader();
+      reader.onerror = function () { status.textContent = "FileReader 读取失败"; };
+      reader.onload = function () {
+        var im = new Image();
+        im.onerror = function () { status.textContent = "Image 解码失败：浏览器无法识别这个图片格式"; };
+        im.onload = function () {
+          try {
+            var max = 1600, w = im.width, h = im.height;
+            if (w > max || h > max) {
+              var r = Math.min(max / w, max / h);
+              w = Math.round(w * r);
+              h = Math.round(h * r);
+            }
+            var c = document.createElement("canvas");
+            c.width = w; c.height = h;
+            c.getContext("2d").drawImage(im, 0, 0, w, h);
+            var data = c.toDataURL("image/jpeg", 0.82);
+            var out = document.createElement("img");
+            out.src = data;
+            compressed.appendChild(out);
+            status.textContent = "压缩成功：尺寸 " + w + "×" + h + "，dataURL 长度 " + data.length;
+          } catch (e) {
+            status.textContent = "压缩异常：" + e.name + " " + e.message;
+          }
+        };
+        im.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  </script>
+</body>
+</html>
