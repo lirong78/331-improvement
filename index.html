@@ -13,7 +13,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="style-20261204.css" />
+  <link rel="stylesheet" href="style-20261204c.css" />
 </head>
 <body>
   <header class="topbar">
@@ -77,24 +77,26 @@
         <div class="field">
           <label>改善前内容描述</label>
           <textarea id="beforeContentInput" rows="3" maxlength="1200" placeholder="改善前存在什么问题、现状如何……" required></textarea>
-          <div class="photo-box inline-photo">
+          <div class="photo-box inline-photo" data-drop="before">
             <div class="photo-list" id="beforeList"></div>
             <div class="photo-actions">
               <label class="ghost-btn file-btn">拍照<input type="file" accept="image/*" capture="environment" class="file-overlay" data-group="before" /></label>
               <label class="ghost-btn file-btn">相册<input type="file" accept="image/*" multiple class="file-overlay" data-group="before" /></label>
             </div>
+            <p class="hint" style="text-align:left;margin:6px 0 0">电脑可把照片直接拖进这个虚线框</p>
           </div>
         </div>
 
         <div class="field">
           <label>改善后内容描述</label>
           <textarea id="afterContentInput" rows="3" maxlength="1200" placeholder="采取了什么措施、改善后效果如何……" required></textarea>
-          <div class="photo-box inline-photo">
+          <div class="photo-box inline-photo" data-drop="after">
             <div class="photo-list" id="afterList"></div>
             <div class="photo-actions">
               <label class="ghost-btn file-btn">拍照<input type="file" accept="image/*" capture="environment" class="file-overlay" data-group="after" /></label>
               <label class="ghost-btn file-btn">相册<input type="file" accept="image/*" multiple class="file-overlay" data-group="after" /></label>
             </div>
+            <p class="hint" style="text-align:left;margin:6px 0 0">电脑可把照片直接拖进这个虚线框</p>
           </div>
         </div>
 
@@ -346,6 +348,6 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204.js"></script>
+  <script src="app-20261204d.js"></script>
 </body>
 </html>
