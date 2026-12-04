@@ -1126,7 +1126,7 @@
   function openDetail(keyOverride) {
     var branchId = Number(state.rankBranch);
     if (!branchId) return;
-    var key = keyOverride || window.prompt("请输入管理密钥以查看打分明细");
+    var key = (typeof keyOverride === "string" && keyOverride) ? keyOverride : window.prompt("请输入管理密钥以查看打分明细");
     if (!key) return;
     state.detailKey = key;
     var week = state.rankWeek;
@@ -1521,7 +1521,7 @@
 
     // score session + stars
     $("#startScoreBtn").addEventListener("click", startScoring);
-    $("#scoreDetailBtn").addEventListener("click", openDetail);
+    $("#scoreDetailBtn").addEventListener("click", function () { openDetail(); });
     $("#closeDetail").addEventListener("click", function () { $("#detailModal").classList.add("hidden"); });
     $("#detailModal").addEventListener("click", function (e) { if (e.target === this) this.classList.add("hidden"); });
 
