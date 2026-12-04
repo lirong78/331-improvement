@@ -601,6 +601,12 @@ button, input, select, textarea { font-family: inherit; font-size: 15px; }
 .detail-table th { color: var(--muted); font-weight: 600; font-size: 12px; }
 .detail-project { font-weight: 600; }
 .detail-empty { text-align: center; color: var(--muted); padding: 22px; }
+#detailBody { max-height: 65vh; overflow: auto; }
+.detail-config { background: #f8fafb; border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+.detail-config-label { font-size: 12px; color: #475569; margin-bottom: 6px; }
+.detail-config-row { display: flex; gap: 8px; }
+.detail-config-row select { flex: 1; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 9px; }
+.detail-subtitle { font-weight: 700; font-size: 13px; margin: 14px 0 6px; }
 
 .sub-label { font-size: 12px; font-weight: 700; color: #475569; margin: 12px 0 2px; }
 .desc-tag {

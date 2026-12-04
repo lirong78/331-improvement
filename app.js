@@ -192,6 +192,7 @@
     if (!e) return e;
     e.avg_score = Number(e.avg_score || 0);
     e.score_count = Number(e.score_count || 0);
+    e.final_score = Number(e.final_score || 0);
     if (typeof e.before_photos === "string") {
       try { e.before_photos = JSON.parse(e.before_photos); } catch (x) { e.before_photos = []; }
     }
@@ -278,6 +279,7 @@
       items.sort(function (a, b) {
         var aa = a.score_count > 0, bb = b.score_count > 0;
         if (aa !== bb) return aa ? -1 : 1;
+        if (b.final_score !== a.final_score) return b.final_score - a.final_score;
         if (b.avg_score !== a.avg_score) return b.avg_score - a.avg_score;
         if (b.score_count !== a.score_count) return b.score_count - a.score_count;
         return b.id - a.id;
@@ -376,6 +378,12 @@
     if (route === "admin/key") {
       return sbRpc("admin_exec", { p_key: key, p_op: "change_key", p_payload: { newKey: body.newKey } });
     }
+    if (route === "admin/main-scorer") {
+      return sbRpc("admin_exec", {
+        p_key: key, p_op: "set_main_scorer",
+        p_payload: { branchId: Number(body.branchId), week: body.week, mainScorer: body.mainScorer }
+      });
+    }
     return Promise.reject(new Error("未知接口：" + route));
   }
 
@@ -449,10 +457,10 @@
     rows = (rows || []).map(normalizeEntry);
 
     var headers = ["序号", "分厂", "模块", "改善区域", "项目类型", "项目名称", "改善对象/型号",
-      "改善前内容描述", "改善后内容描述", "改善推进员", "统计月", "周次", "提交时间", "平均分", "评分人数",
+      "改善前内容描述", "改善后内容描述", "改善推进员", "统计月", "周次", "提交时间", "平均分", "评分人数", "最终得分",
       "改善前照片1", "改善前照片2", "改善前照片3", "改善前照片4",
       "改善后照片1", "改善后照片2", "改善后照片3", "改善后照片4"];
-    var widths = [6, 12, 10, 12, 12, 26, 14, 42, 42, 12, 10, 12, 18, 8, 8, 12, 12, 12, 12, 12, 12, 12, 12];
+    var widths = [6, 12, 10, 12, 12, 26, 14, 42, 42, 12, 10, 12, 18, 8, 8, 8, 12, 12, 12, 12, 12, 12, 12, 12];
 
     var wb = new ExcelJS.Workbook();
     var ws = wb.addWorksheet("改善明细");
@@ -466,12 +474,12 @@
       var row = ws.addRow([
         j + 1, it.branch_name, it.module_name, it.area_name, it.project_type_name,
         it.project_name, it.model_no, it.before_content, it.after_content, it.promoter,
-        it.month, it.week, it.created_at, Number(it.avg_score), it.score_count
+        it.month, it.week, it.created_at, Number(it.avg_score), it.score_count, Number(it.final_score)
       ]);
       row.height = 58;
       var photoUrls = [];
-      for (var b = 0; b < Math.min(4, (it.before_photos || []).length); b++) photoUrls.push({ url: it.before_photos[b], col: 15 + b });
-      for (var a = 0; a < Math.min(4, (it.after_photos || []).length); a++) photoUrls.push({ url: it.after_photos[a], col: 19 + a });
+      for (var b = 0; b < Math.min(4, (it.before_photos || []).length); b++) photoUrls.push({ url: it.before_photos[b], col: 16 + b });
+      for (var a = 0; a < Math.min(4, (it.after_photos || []).length); a++) photoUrls.push({ url: it.after_photos[a], col: 20 + a });
       for (var p = 0; p < photoUrls.length; p++) {
         try {
           var dataUrl = await imageToDataUrl(photoUrls[p].url);
@@ -507,8 +515,8 @@
     var created = String(it.created_at || "").slice(0, 10).replace(/-/g, ".");
     var area = [it.branch_name, it.module_name, it.area_name].filter(Boolean).join(" / ");
     var scoreText = it.score_count > 0
-      ? "评分：" + Number(it.avg_score).toFixed(2) + " 分（" + it.score_count + " 人评分）\n量化收益/回收期：待补充"
-      : "评分：暂无\n量化收益/回收期：待补充";
+      ? "最终得分：" + Number(it.final_score).toFixed(2) + " 分（" + it.score_count + " 人评分）\n量化收益/回收期：待补充"
+      : "最终得分：暂无\n量化收益/回收期：待补充";
     var map = {
       "{{PROJECT_NAME}}": pptText(it.project_name),
       "{{TYPE}}": pptText(it.project_type_name),
@@ -911,6 +919,7 @@
     $("#topSectionTitle").textContent = prefix + "优秀改善项目（各分厂第一名）";
     var ranked = state.entries.filter(function (e) { return e.score_count > 0; })
       .sort(function (a, c) {
+        if (c.final_score !== a.final_score) return c.final_score - a.final_score;
         if (c.avg_score !== a.avg_score) return c.avg_score - a.avg_score;
         return c.score_count - a.score_count;
       });
@@ -928,7 +937,7 @@
       '<div class="meta">' + esc(it.branch_name) + " / " + esc(it.module_name) + " / " + esc(it.area_name) + "</div>" +
       '<div class="meta">' + esc(it.project_type_name) + (it.promoter ? " · 推进员 " + esc(it.promoter) : "") + "</div>" +
       '<div style="margin-top:8px"><button class="ba-btn" data-ba="' + it.id + '">导出BA</button></div></div>' +
-      '<div class="score"><b>' + it.avg_score.toFixed(1) + "</b><small>" + it.score_count + " 人评分</small></div>" +
+      '<div class="score"><b>' + it.final_score.toFixed(1) + "</b><small>最终分 · " + it.score_count + " 人评分</small></div>" +
     "</div>";
   }
 
@@ -985,7 +994,7 @@
       '<div class="entry-head">' +
         '<div><div class="entry-person">' + esc(it.project_name) + "</div>" +
         '<div class="entry-sub">' + meta + promoterLine + "</div></div>" +
-        '<div class="entry-score"><b>' + (it.score_count > 0 ? it.avg_score.toFixed(1) : "—") + "</b><small>" + (it.score_count > 0 ? it.score_count + " 人评分" : "未评分") + "</small></div>" +
+        '<div class="entry-score"><b>' + (it.score_count > 0 ? it.final_score.toFixed(1) : "—") + "</b><small>" + (it.score_count > 0 ? "最终分 · " + it.score_count + " 人评分" : "未评分") + "</small></div>" +
       "</div>" +
       '<div class="entry-content"><span class="desc-tag before">改善前</span>' + esc(it.before_content) + "</div>" +
       '<div class="entry-content"><span class="desc-tag after">改善后</span>' + esc(it.after_content) + "</div>" +
@@ -1114,18 +1123,33 @@
   }
 
   // ---------------------------------------------------------------- detail
-  function openDetail() {
+  function openDetail(keyOverride) {
     var branchId = Number(state.rankBranch);
     if (!branchId) return;
-    var key = window.prompt("请输入管理密钥以查看打分明细");
+    var key = keyOverride || window.prompt("请输入管理密钥以查看打分明细");
     if (!key) return;
+    state.detailKey = key;
+    var week = state.rankWeek;
     var url = "api/scores?branch=" + branchId;
-    if (state.rankMode === "week") url += "&week=" + encodeURIComponent(state.rankWeek);
+    if (state.rankMode === "week") url += "&week=" + encodeURIComponent(week);
     api(url, { headers: { "X-Admin-Key": key } }).then(function (data) {
       var items = data.items || [];
+      var finals = data.finals || [];
+      var mainScorer = data.main_scorer || "";
       var body = $("#detailBody");
+      var scorers = [];
+      items.forEach(function (r) { if (scorers.indexOf(r.scorer) === -1) scorers.push(r.scorer); });
+      if (mainScorer && scorers.indexOf(mainScorer) === -1) scorers.push(mainScorer);
+      var opts = '<option value="">不设置（全员平均）</option>' + scorers.map(function (s) {
+        return '<option value="' + esc(s) + '"' + (s === mainScorer ? " selected" : "") + ">" + esc(s) + "</option>";
+      }).join("");
+      var html = '<div class="detail-config">' +
+        '<div class="detail-config-label">主评分人（占 50%，其他评分人平均占 50%；不设置则全员平均）</div>' +
+        '<div class="detail-config-row"><select id="mainScorerSelect">' + opts + "</select>" +
+        '<button type="button" class="ghost-btn" id="saveMainScorerBtn">保存</button></div>' +
+        "</div>";
       if (!items.length) {
-        body.innerHTML = '<div class="detail-empty">暂无打分记录</div>';
+        html += '<div class="detail-empty">暂无打分记录</div>';
       } else {
         var groups = {};
         var order = [];
@@ -1133,18 +1157,42 @@
           if (!groups[r.entry_id]) { groups[r.entry_id] = { name: r.project_name, rows: [] }; order.push(r.entry_id); }
           groups[r.entry_id].rows.push(r);
         });
-        var html = '<table class="detail-table"><thead><tr><th>项目</th><th>打分人</th><th>分数</th></tr></thead><tbody>';
+        html += '<div class="detail-subtitle">各评分人分数</div>';
+        html += '<table class="detail-table"><thead><tr><th>项目</th><th>打分人</th><th>分数</th></tr></thead><tbody>';
         order.forEach(function (id) {
           var g = groups[id];
           g.rows.forEach(function (r, i) {
             html += "<tr>" +
               (i === 0 ? '<td class="detail-project" rowspan="' + g.rows.length + '">' + esc(g.name) + "</td>" : "") +
-              "<td>" + esc(r.scorer) + "</td><td>" + r.score + " 分</td></tr>";
+              "<td>" + esc(r.scorer) + (r.scorer === mainScorer ? "（主评）" : "") + "</td><td>" + r.score + " 分</td></tr>";
           });
         });
         html += "</tbody></table>";
-        body.innerHTML = html;
       }
+      if (finals.length) {
+        html += '<div class="detail-subtitle">最终得分</div>';
+        html += '<table class="detail-table"><thead><tr><th>项目</th><th>最终得分</th><th>平均分</th><th>评分人数</th></tr></thead><tbody>';
+        finals.forEach(function (f) {
+          var has = Number(f.score_count) > 0;
+          var fs = has ? Number(f.final_score).toFixed(2) : "—";
+          var av = has ? Number(f.avg_score).toFixed(2) : "—";
+          html += "<tr><td>" + esc(f.project_name) + "</td><td><b>" + fs + "</b></td><td>" + av + "</td><td>" + (f.score_count || 0) + "</td></tr>";
+        });
+        html += "</tbody></table>";
+      }
+      body.innerHTML = html;
+      $("#saveMainScorerBtn").addEventListener("click", function () {
+        var v = $("#mainScorerSelect").value;
+        api("api/admin/main-scorer", {
+          method: "POST",
+          headers: { "X-Admin-Key": state.detailKey },
+          body: { branchId: branchId, week: week, mainScorer: v }
+        }).then(function () {
+          toast("主评分人已保存");
+          loadRank();
+          openDetail(state.detailKey);
+        }).catch(function (err) { toast(err.message, true); });
+      });
       $("#detailModal").classList.remove("hidden");
     }).catch(function (err) { toast(err.message, true); });
   }
