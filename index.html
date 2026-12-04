@@ -13,7 +13,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="style-20261204d.css" />
+  <link rel="stylesheet" href="style-20261204e.css" />
 </head>
 <body>
   <header class="topbar">
@@ -164,6 +164,12 @@
               <button id="startScoreBtn" class="ghost-btn">开始评分</button>
             </span>
           </div>
+          <div class="scorer-bar">
+            <label>当前评分人</label>
+            <input id="currentScorerInput" type="text" maxlength="20" list="deviceNames" placeholder="输入你的名字，打过的项目会显示重打" />
+            <button type="button" id="refreshScorerBtn" class="ghost-btn">刷新</button>
+          </div>
+          <p class="hint" style="text-align:left;margin:6px 0 0">当前评分人打过的项目显示「重打」，没打过的显示「打分」；其他人打过分不影响。</p>
           <button id="scoreDetailBtn" class="text-btn" style="margin:8px 0 0 auto;display:block">查看打分明细</button>
         </div>
         <div id="branchEntries" class="entry-list"></div>
@@ -351,6 +357,6 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204e.js"></script>
+  <script src="app-20261204f.js"></script>
 </body>
 </html>
