@@ -13,7 +13,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="style-20261204c.css" />
+  <link rel="stylesheet" href="style-20261204d.css" />
 </head>
 <body>
   <header class="topbar">
@@ -159,7 +159,10 @@
         <div id="scorePanel" class="card score-panel hidden">
           <div class="score-panel-head">
             <span id="sessionText">评分未开始</span>
-            <button id="startScoreBtn" class="ghost-btn">开始评分</button>
+            <span style="display:flex;gap:8px;flex:0 0 auto">
+              <button id="endScoreBtn" class="ghost-btn hidden" style="color:#b91c1c;border-color:#fca5a5">结束评分</button>
+              <button id="startScoreBtn" class="ghost-btn">开始评分</button>
+            </span>
           </div>
           <button id="scoreDetailBtn" class="text-btn" style="margin:8px 0 0 auto;display:block">查看打分明细</button>
         </div>
@@ -234,7 +237,7 @@
   <div class="modal-mask hidden" id="scoreModal">
     <div class="modal">
       <div class="modal-head">
-        <h3>给改善项目打分</h3>
+        <h3 id="scoreModalTitle">给改善项目打分</h3>
         <button class="icon-btn" id="closeScore">✕</button>
       </div>
       <div class="modal-body">
@@ -348,6 +351,6 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204d.js"></script>
+  <script src="app-20261204e.js"></script>
 </body>
 </html>
