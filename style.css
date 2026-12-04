@@ -175,9 +175,9 @@ button, input, select, textarea { font-family: inherit; font-size: 15px; }
 /* ---------- 照片 ---------- */
 .photo-box { border: 1px dashed #cbd5e1; border-radius: 12px; padding: 10px; background: #fafafa; }
 .inline-photo { margin-top: 10px; }
-.photo-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.photo-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .photo-list:empty { display: none; }
-.thumb { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #eee; }
+.thumb { position: relative; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; background: #eee; flex: 0 0 auto; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb .del {
   position: absolute;
@@ -621,6 +621,7 @@ button, input, select, textarea { font-family: inherit; font-size: 15px; }
 .desc-tag.before { background: #fee2e2; color: #b91c1c; }
 .desc-tag.after { background: #dcfce7; color: #15803d; }
 
+.file-hidden { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
 .hidden { display: none !important; }
 
 @media (min-width: 640px) {
