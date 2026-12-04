@@ -1445,16 +1445,13 @@
     });
     $("#entryForm").addEventListener("submit", submitEntry);
 
-    $all("[data-pick]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        state.pickTarget = btn.dataset.pick;
-        var input = btn.dataset.capture === "1" ? $("#cameraPicker") : $("#filePicker");
-        input.value = "";
-        input.click();
+    $all(".file-overlay").forEach(function (input) {
+      input.addEventListener("change", function () {
+        var group = input.dataset.group || "before";
+        if (this.files && this.files.length) addPhotos(group, this.files);
+        this.value = "";
       });
     });
-    $("#filePicker").addEventListener("change", function () { if (state.pickTarget) addPhotos(state.pickTarget, this.files); });
-    $("#cameraPicker").addEventListener("change", function () { if (state.pickTarget) addPhotos(state.pickTarget, this.files); });
     $("#beforeList").addEventListener("click", function (e) {
       var del = e.target.closest("[data-del]");
       if (del) { state.photos.before.splice(Number(del.dataset.index), 1); renderPhotos("before"); }

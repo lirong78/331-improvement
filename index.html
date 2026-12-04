@@ -80,8 +80,8 @@
           <div class="photo-box inline-photo">
             <div class="photo-list" id="beforeList"></div>
             <div class="photo-actions">
-              <button type="button" class="ghost-btn" data-pick="before" data-capture="1">拍照</button>
-              <button type="button" class="ghost-btn" data-pick="before">相册</button>
+              <label class="ghost-btn file-btn">拍照<input type="file" accept="image/*" capture="environment" class="file-overlay" data-group="before" /></label>
+              <label class="ghost-btn file-btn">相册<input type="file" accept="image/*" multiple class="file-overlay" data-group="before" /></label>
             </div>
           </div>
         </div>
@@ -92,8 +92,8 @@
           <div class="photo-box inline-photo">
             <div class="photo-list" id="afterList"></div>
             <div class="photo-actions">
-              <button type="button" class="ghost-btn" data-pick="after" data-capture="1">拍照</button>
-              <button type="button" class="ghost-btn" data-pick="after">相册</button>
+              <label class="ghost-btn file-btn">拍照<input type="file" accept="image/*" capture="environment" class="file-overlay" data-group="after" /></label>
+              <label class="ghost-btn file-btn">相册<input type="file" accept="image/*" multiple class="file-overlay" data-group="after" /></label>
             </div>
           </div>
         </div>
@@ -226,8 +226,6 @@
   </nav>
 
   <!-- 隐藏文件选择 -->
-  <input type="file" id="filePicker" accept="image/*" multiple class="file-hidden" />
-  <input type="file" id="cameraPicker" accept="image/*" capture="environment" class="file-hidden" />
   <datalist id="deviceNames"></datalist>
 
   <!-- 打分弹窗 -->
