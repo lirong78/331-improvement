@@ -131,9 +131,22 @@
             </div>
           </div>
           <div class="filter-line">
-            <button id="exportBtn" class="ghost-btn" style="flex:1">导出改善明细 Excel（含照片）</button>
+            <label>模块</label>
+            <select id="filterModule"><option value="">全部模块</option></select>
           </div>
-          <p class="hint" style="text-align:left;margin:4px 0 0">点开下拉勾选月份，可多选；未选择时默认统计当月。</p>
+          <div class="filter-line">
+            <label>项目类型</label>
+            <select id="filterType"><option value="">全部类型</option></select>
+          </div>
+          <div class="filter-line">
+            <label>改善推进员</label>
+            <select id="filterPromoter"><option value="">全部推进员</option></select>
+          </div>
+          <div class="filter-line">
+            <button id="clearMonthFilters" class="ghost-btn" style="flex:0 0 auto">清空筛选</button>
+            <button id="exportBtn" class="ghost-btn" style="flex:1">导出筛选结果 Excel（含照片）</button>
+          </div>
+          <p class="hint" style="text-align:left;margin:4px 0 0">点开下拉勾选月份，可多选；未选择时默认统计当月。导出会按当前月份、分厂、模块、项目类型、推进员筛选。</p>
         </div>
       </div>
 
@@ -143,6 +156,11 @@
 
         <div class="section-title"><span id="topSectionTitle">各分厂优秀改善项目</span></div>
         <div id="branchTop" class="branch-list"></div>
+
+        <div id="monthFilterResultsWrap" class="hidden">
+          <div class="section-title"><span>筛选项目</span><span class="pill" id="monthFilterCount">0 项</span></div>
+          <div id="monthFilterResults" class="entry-list"></div>
+        </div>
       </div>
 
       <div id="branchView" class="hidden">
@@ -382,8 +400,9 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204l.js"></script>
+  <script src="app-20261204m.js"></script>
 </body>
 </html>
+
 
 
