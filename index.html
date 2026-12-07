@@ -131,22 +131,15 @@
             </div>
           </div>
           <div class="filter-line">
-            <label>模块</label>
-            <select id="filterModule"><option value="">全部模块</option></select>
-          </div>
-          <div class="filter-line">
-            <label>项目类型</label>
-            <select id="filterType"><option value="">全部类型</option></select>
-          </div>
-          <div class="filter-line">
-            <label>改善推进员</label>
-            <select id="filterPromoter"><option value="">全部推进员</option></select>
+            <label style="flex:0 0 72px">改善推进员</label>
+            <input id="filterPromoter" type="text" placeholder="输入姓名，没有则为 0 项" list="filterPromoterList" autocomplete="off" style="flex:1;min-width:0;padding:9px;border:1px solid var(--line);border-radius:10px;background:#fbfcfd" />
+            <datalist id="filterPromoterList"></datalist>
           </div>
           <div class="filter-line">
             <button id="clearMonthFilters" class="ghost-btn" style="flex:0 0 auto">清空筛选</button>
             <button id="exportBtn" class="ghost-btn" style="flex:1">导出筛选结果 Excel（含照片）</button>
           </div>
-          <p class="hint" style="text-align:left;margin:4px 0 0">点开下拉勾选月份，可多选；未选择时默认统计当月。导出会按当前月份、分厂、模块、项目类型、推进员筛选。</p>
+          <p class="hint" style="text-align:left;margin:4px 0 0">点开下拉勾选月份，可多选；未选择时默认统计当月。导出会按当前月份、分厂、改善推进员筛选。</p>
         </div>
       </div>
 
@@ -400,9 +393,10 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204n.js"></script>
+  <script src="app-20261204o.js"></script>
 </body>
 </html>
+
 
 
 
