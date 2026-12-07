@@ -103,6 +103,24 @@
         <button type="submit" class="primary-btn" id="submitBtn">提交改善</button>
         <p class="hint">照片在手机上会自动压缩后上传，每组最多 4 张。</p>
       </form>
+
+      <div class="card" id="bulkCard" style="margin-top:14px">
+        <div class="section-title" style="margin-top:0"><span>批量导入</span></div>
+        <p class="hint" style="text-align:left;margin:4px 0 10px">先在上方选择分厂，下载对应模板；按模板填写后上传。完成时间决定项目进入哪一周。</p>
+        <div class="filter-line">
+          <button id="downloadTemplateBtn" class="ghost-btn" style="flex:1">下载当前分厂模板</button>
+          <label class="ghost-btn file-btn" style="flex:1;text-align:center">选择 Excel<input type="file" id="bulkFileInput" accept=".xlsx" class="file-overlay" /></label>
+        </div>
+        <div id="bulkSummary" class="hidden" style="margin-top:10px;font-size:13px;line-height:1.7"></div>
+        <div id="bulkErrorList" class="hidden" style="margin-top:8px;font-size:12px;color:#b91c1c;line-height:1.6"></div>
+        <div id="bulkPreviewWrap" class="hidden" style="margin-top:10px">
+          <div class="section-title" style="margin:0 0 6px"><span>导入预览</span><span class="pill" id="bulkCount">0 项</span></div>
+          <div style="overflow:auto;max-height:360px;border:1px solid var(--line);border-radius:10px">
+            <table class="detail-table" id="bulkTable" style="margin:0"></table>
+          </div>
+          <button id="bulkImportBtn" class="primary-btn" style="margin-top:10px" disabled>确认导入</button>
+        </div>
+      </div>
     </section>
 
     <!-- ========== 榜单 ========== -->
@@ -393,9 +411,12 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204o.js"></script>
+  <script src="app-20261204r.js"></script>
 </body>
 </html>
+
+
+
 
 
 
