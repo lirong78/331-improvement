@@ -265,7 +265,7 @@
         <div class="card key-card" id="factoryKeySection">
           <div class="field">
             <label>修改工厂密码</label>
-            <input id="newKeyInput" type="text" placeholder="新密码，至少 4 位" />
+            <input id="newKeyInput" type="password" autocomplete="new-password" placeholder="新密码，至少 4 位" />
           </div>
           <button id="changeKeyBtn" class="ghost-btn">保存工厂密码</button>
         </div>
@@ -399,6 +399,23 @@
     </div>
   </div>
 
+  <div class="modal-mask hidden" id="keyModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="keyTitle">输入管理密钥</h3>
+        <button class="icon-btn" id="closeKey">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="keyHint" style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#475569"></p>
+        <input id="keyInput" type="password" autocomplete="off" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fbfcfd;font-size:16px" />
+      </div>
+      <div class="modal-foot">
+        <button class="ghost-btn" id="cancelKey">取消</button>
+        <button class="primary-btn" id="confirmKey">确定</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-mask hidden" id="downloadModal">
     <div class="modal">
       <div class="modal-head">
@@ -423,9 +440,10 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204w.js"></script>
+  <script src="app-20261204x.js"></script>
 </body>
 </html>
+
 
 
 
