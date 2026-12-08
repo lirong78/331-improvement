@@ -416,6 +416,38 @@
     </div>
   </div>
 
+  <div class="modal-mask hidden" id="photoEditModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>补录照片</h3>
+        <button class="icon-btn" id="closePhotoEdit">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="photoEditProject" style="margin:0 0 12px;font-weight:600;font-size:14px"></p>
+        <div class="field">
+          <label>改善前照片<span class="label-hint">最多 4 张</span></label>
+          <div class="photo-list" id="photoBeforeList"></div>
+          <div class="photo-actions">
+            <label class="ghost-btn file-btn">拍照<input type="file" accept="image/*" capture="environment" class="file-overlay" data-photo-group="before" /></label>
+            <label class="ghost-btn file-btn">相册<input type="file" accept="image/*" multiple class="file-overlay" data-photo-group="before" /></label>
+          </div>
+        </div>
+        <div class="field">
+          <label>改善后照片<span class="label-hint">最多 4 张</span></label>
+          <div class="photo-list" id="photoAfterList"></div>
+          <div class="photo-actions">
+            <label class="ghost-btn file-btn">拍照<input type="file" accept="image/*" capture="environment" class="file-overlay" data-photo-group="after" /></label>
+            <label class="ghost-btn file-btn">相册<input type="file" accept="image/*" multiple class="file-overlay" data-photo-group="after" /></label>
+          </div>
+        </div>
+        <p class="hint" style="text-align:left;margin:8px 0 0">已有照片保留，只能新增；本次最多补到每组 4 张。</p>
+      </div>
+      <div class="modal-foot">
+        <button class="primary-btn" id="savePhotoEdit">保存照片</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-mask hidden" id="downloadModal">
     <div class="modal">
       <div class="modal-head">
@@ -440,9 +472,10 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204x.js"></script>
+  <script src="app-20261204y.js"></script>
 </body>
 </html>
+
 
 
 
