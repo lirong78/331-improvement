@@ -264,6 +264,34 @@
           <p class="hint" style="text-align:left;margin:6px 4px 10px">分厂用这里的密码登录，只能维护本分厂内容；未设置密码的分厂无法登录。</p>
         </div>
 
+        <div class="section-title"><span>验收通知模板</span></div>
+        <div class="card" id="noticeTemplateCard">
+          <div class="field" id="noticeBranchWrap">
+            <label>分厂</label>
+            <select id="noticeBranchSelect"></select>
+          </div>
+          <p id="noticeBranchLabel" class="hint hidden" style="text-align:left;margin:0 0 10px"></p>
+          <div class="field-row">
+            <div class="field">
+              <label>验收时间</label>
+              <input id="noticeTimeInput" type="text" maxlength="50" placeholder="如 下午15:00" />
+            </div>
+            <div class="field">
+              <label>参与人员</label>
+              <input id="noticeParticipantsInput" type="text" maxlength="200" placeholder="如 厂长 各主管 IE" />
+            </div>
+          </div>
+          <div class="field">
+            <label>通知正文模板</label>
+            <textarea id="noticeTemplateInput" rows="10" maxlength="4000" style="width:100%;min-height:220px;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;line-height:1.7;resize:vertical"></textarea>
+          </div>
+          <p class="hint" style="text-align:left">可用变量：{branch} 分厂全名、{branch_short} 分厂简称、{week} 12月第一周、{month} 月份、{week_no_cn} 周序号、{date} 验收日期、{weekday} 星期、{time} 验收时间、{participants} 参与人员、{count} 项目数、{projects} 项目清单</p>
+          <div class="filter-line">
+            <button id="saveNoticeTemplate" class="ghost-btn" style="flex:1">保存模板</button>
+            <button id="resetNoticeTemplate" class="ghost-btn" style="flex:0 0 auto">恢复默认</button>
+          </div>
+        </div>
+
         <div class="card key-card" id="factoryKeySection">
           <div class="field">
             <label>修改工厂密码</label>
@@ -476,9 +504,10 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204ag.js"></script>
+  <script src="app-20261204ah.js"></script>
 </body>
 </html>
+
 
 
 
