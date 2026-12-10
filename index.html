@@ -254,17 +254,7 @@
         <div class="section-title"><span>分厂 · 模块 · 改善区域</span><button id="addBranchBtn" class="ghost-btn">+ 新增分厂</button></div>
         <div id="branchList" class="branch-list"></div>
 
-        <div class="section-title"><span>本周项目</span><span class="pill" id="adminEntryCount">0 项</span></div>
-        <p class="hint" style="text-align:left;margin:-4px 4px 8px">只可修改/删除当周的项目。</p>
-        <div id="adminEntryList" class="entry-list compact"></div>
-
-        <div id="branchKeysSection" class="hidden">
-          <div class="section-title"><span>分厂密码（工厂维护）</span></div>
-          <div id="branchKeyList" class="branch-list"></div>
-          <p class="hint" style="text-align:left;margin:6px 4px 10px">分厂用这里的密码登录，只能维护本分厂内容；未设置密码的分厂无法登录。</p>
-        </div>
-
-        <div class="section-title"><span>验收通知模板</span></div>
+        <div class="section-title"><span>验收通知设置</span></div>
         <div class="card" id="noticeTemplateCard">
           <div class="field" id="noticeBranchWrap">
             <label>分厂</label>
@@ -282,14 +272,24 @@
             </div>
           </div>
           <div class="field">
-            <label>通知正文模板</label>
-            <textarea id="noticeTemplateInput" rows="10" maxlength="4000" style="width:100%;min-height:220px;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;line-height:1.7;resize:vertical"></textarea>
+            <label>文字描述</label>
+            <textarea id="noticeFooterInput" rows="3" maxlength="500" placeholder="改善无大小，付诸于行动，落实于现场。"></textarea>
           </div>
-          <p class="hint" style="text-align:left">可用变量：{branch} 分厂全名、{branch_short} 分厂简称、{week} 12月第一周、{month} 月份、{week_no_cn} 周序号、{date} 验收日期、{weekday} 星期、{time} 验收时间、{participants} 参与人员、{count} 项目数、{projects} 项目清单</p>
+          <p class="hint" style="text-align:left">通知的标题、日期、项目清单固定生成；这里只维护验收时间、参与人员和结尾文字。</p>
           <div class="filter-line">
-            <button id="saveNoticeTemplate" class="ghost-btn" style="flex:1">保存模板</button>
+            <button id="saveNoticeTemplate" class="ghost-btn" style="flex:1">保存设置</button>
             <button id="resetNoticeTemplate" class="ghost-btn" style="flex:0 0 auto">恢复默认</button>
           </div>
+        </div>
+
+        <div class="section-title"><span>本周项目</span><span class="pill" id="adminEntryCount">0 项</span></div>
+        <p class="hint" style="text-align:left;margin:-4px 4px 8px">只可修改/删除当周的项目。</p>
+        <div id="adminEntryList" class="entry-list compact"></div>
+
+        <div id="branchKeysSection" class="hidden">
+          <div class="section-title"><span>分厂密码（工厂维护）</span></div>
+          <div id="branchKeyList" class="branch-list"></div>
+          <p class="hint" style="text-align:left;margin:6px 4px 10px">分厂用这里的密码登录，只能维护本分厂内容；未设置密码的分厂无法登录。</p>
         </div>
 
         <div class="card key-card" id="factoryKeySection">
@@ -504,9 +504,10 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204ah.js"></script>
+  <script src="app-20261204ai.js"></script>
 </body>
 </html>
+
 
 
 
