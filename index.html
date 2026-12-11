@@ -202,9 +202,9 @@
         <div id="scorePanel" class="card score-panel hidden">
           <div class="score-panel-head">
             <span id="sessionText">评分未开始</span>
-            <span style="display:flex;gap:8px;flex:0 0 auto">
-              <button id="endScoreBtn" class="ghost-btn hidden" style="color:#b91c1c;border-color:#fca5a5">结束评分</button>
-              <button id="startScoreBtn" class="ghost-btn">开始评分</button>
+            <span style="display:flex;gap:8px;align-items:center;flex:0 0 auto">
+              <span id="scoreProgress" class="pill">已打分 0/0</span>
+              <span id="scoreCountdown" class="pill hidden"></span>
             </span>
           </div>
           <div class="scorer-bar">
@@ -216,6 +216,14 @@
           <button id="scoreDetailBtn" class="text-btn" style="margin:8px 0 0 auto;display:block">查看打分明细</button>
         </div>
         <div id="branchEntries" class="entry-list"></div>
+        <div id="scoreAdminPanel" class="card hidden" style="margin-top:12px">
+          <div class="section-title" style="margin-top:0"><span>评分管理（推进专员）</span></div>
+          <p class="hint" style="text-align:left;margin:4px 0 10px">开始评分后 1 小时内打分有效；评分结束后显示分数和排名。</p>
+          <div class="filter-line">
+            <button id="startScoreBtn" class="ghost-btn" style="flex:1">开始评分（1小时）</button>
+            <button id="endScoreBtn" class="ghost-btn hidden" style="flex:0 0 auto;color:#b91c1c;border-color:#fca5a5">结束评分</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -516,9 +524,10 @@
   <script src="config.js"></script>
   <script src="exceljs.min.js"></script>
   <script src="jszip.min.js"></script>
-  <script src="app-20261204aj.js"></script>
+  <script src="app-20261204ak.js"></script>
 </body>
 </html>
+
 
 
 
